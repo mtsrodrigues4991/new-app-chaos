@@ -7,7 +7,7 @@
       "ligar_run": "47228978226",
       "inicio": "2026-12-03T23:37:05Z",
       "desligar_run": "47231108387",
-      "fim": null
+      "fim": "2026-12-03T23:57:58Z (az aks show: ResourceNotFound às 23:58:29Z)"
     }
   ],
   "itens": [
