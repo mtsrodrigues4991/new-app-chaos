@@ -1,0 +1,15 @@
+{
+  "etapa": "0",
+  "alvo": "mtsrodrigues4991/itau-case-pix (master)",
+  "horas_cluster": [],
+  "itens": [
+    {"id": "fase0-causa", "descricao": "Causa da falha do Ligar confirmada pelo log", "passes": true,
+     "evidencia": "run 47223791467 (tentativas 1 e 2): setup-helm@v4 com version latest instalou Helm v4.3.2; helm upgrade cert-manager falhou com conflito de SSA com admissionsenforcer em .webhooks[webhook.cert-manager.io].namespaceSelector"},
+    {"id": "fase0-correcao", "descricao": "Helm 3 fixo (v3.22.1) no Ligar e no CI", "passes": false, "evidencia": ""},
+    {"id": "fase0-smoke", "descricao": "Ligar ok + login + cenário curto do pix na AKS + Desligar", "passes": false, "evidencia": ""},
+    {"id": "fase1", "descricao": "Cilium, NetworkPolicy/PSS, sandbox/efêmero e teste de isolamento", "passes": false, "evidencia": ""},
+    {"id": "fase2", "descricao": "Dockerfile + nac-build no pix, imagem privada no GHCR, pull secret", "passes": false, "evidencia": ""},
+    {"id": "fase3", "descricao": "A/A + 2 ciclos A/B ponta a ponta", "passes": false, "evidencia": ""},
+    {"id": "fase4", "descricao": "Docs", "passes": false, "evidencia": ""}
+  ]
+}
