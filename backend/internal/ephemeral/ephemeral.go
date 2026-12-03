@@ -221,6 +221,7 @@ func (k *Kube) Create(ctx context.Context, id string, src scenario.Target, image
 		delete(spec, "serviceAccountName")
 		delete(spec, "serviceAccount")
 		spec["automountServiceAccountToken"] = false
+		harden(spec)
 		if k.PullSecret != "" {
 			spec["imagePullSecrets"] = []obj{{"name": k.PullSecret}}
 		}
@@ -252,6 +253,50 @@ func (k *Kube) Create(ctx context.Context, id string, src scenario.Target, image
 	}
 	ok = true
 	return env, nil
+}
+
+// nonRootUID é o usuário das cópias quando o alvo não declara um numérico: a regra "restricted"
+// do namespace exige provar que o container não roda como root.
+const nonRootUID = 65532
+
+// harden põe nas cópias o securityContext que a Pod Security "restricted" do namespace efêmero
+// exige: lá roda o código de um PR, então sem root, sem escalar privilégio e sem capabilities.
+func harden(spec obj) {
+	pod, _ := spec["securityContext"].(map[string]any)
+	if pod == nil {
+		pod = obj{}
+	}
+	pod["runAsNonRoot"] = true
+	pod["seccompProfile"] = obj{"type": "RuntimeDefault"}
+	hasUser := pod["runAsUser"] != nil
+	for _, group := range []string{"containers", "initContainers"} {
+		for _, c := range list(spec[group]) {
+			ct, _ := c.(map[string]any)
+			sc, _ := ct["securityContext"].(map[string]any)
+			if sc == nil {
+				sc = obj{}
+			}
+			if u, ok := sc["runAsUser"].(float64); ok && u == 0 {
+				delete(sc, "runAsUser") // root declarado: vale o usuário do pod
+			}
+			if sc["runAsUser"] != nil {
+				hasUser = true
+			}
+			delete(sc, "privileged")
+			sc["allowPrivilegeEscalation"] = false
+			sc["capabilities"] = obj{"drop": []any{"ALL"}}
+			ct["securityContext"] = sc
+		}
+	}
+	if u, ok := pod["runAsUser"].(float64); ok && u == 0 {
+		delete(pod, "runAsUser")
+		hasUser = false
+	}
+	if !hasUser {
+		pod["runAsUser"] = nonRootUID
+		pod["runAsGroup"] = nonRootUID
+	}
+	spec["securityContext"] = pod
 }
 
 func conflict(err error) bool {

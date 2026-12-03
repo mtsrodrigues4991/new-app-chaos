@@ -122,9 +122,13 @@ resource "azurerm_kubernetes_cluster" "aks" {
     identity_ids = [azurerm_user_assigned_identity.cluster.id]
   }
 
+  # Azure CNI Overlay com o dataplane Cilium (eBPF, sem kube-proxy): é ele que aplica as
+  # NetworkPolicy do sandbox e do namespace efêmero. Sem ACNS (filtro por FQDN fica de fora).
   network_profile {
     network_plugin      = "azure"
     network_plugin_mode = "overlay"
+    network_data_plane  = "cilium"
+    network_policy      = "cilium"
     load_balancer_sku   = "standard"
   }
 

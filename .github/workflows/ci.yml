@@ -45,6 +45,13 @@ jobs:
           test "$(grep -c '"create", "delete", "patch", "update"' /tmp/rbac.yaml)" = 2
           # Sem a lista, o comportamento de sempre: um ClusterRole com as falhas.
           test "$(helm template t deploy/charts/new-app-chaos | grep -c '"create", "delete", "patch", "update"')" = 1
+      # Sandbox e namespace efêmero da nuvem: Pod Security "restricted" e NetworkPolicy nos dois.
+      - run: |
+          helm template t deploy/charts/new-app-chaos -n nac --set sandbox.enabled=true --set ephemeral.enabled=true \
+            --set-json 'ephemeral.allowEgressTo=[{"namespace":"pix","podLabels":{"app":"pix-postgres"},"port":5432}]' > /tmp/fix.yaml
+          test "$(grep -c 'pod-security.kubernetes.io/enforce: restricted' /tmp/fix.yaml)" = 2
+          test "$(grep -c 'kind: NetworkPolicy' /tmp/fix.yaml)" = 2
+          grep -q 'app: pix-postgres' /tmp/fix.yaml
   terraform:
     runs-on: ubuntu-latest
     steps:
