@@ -23,6 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
+        # Helm 3 fixo: o Helm 4 aplica server-side e briga com o admissionsenforcer da AKS
+        # no webhook do cert-manager (run 47223791467).
+        with:
+          version: v3.22.1
       - run: helm lint deploy/charts/new-app-chaos && helm lint deploy/charts/target -f deploy/targets/demo-api.yaml
       # Valores da nuvem (Ingress, login, travas, k6 no pool próprio) também precisam renderizar.
       - run: |
