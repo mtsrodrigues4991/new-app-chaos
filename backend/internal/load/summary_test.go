@@ -101,6 +101,25 @@ func TestSummaryFromCumulative(t *testing.T) {
 	}
 }
 
+// Descartes que aconteceram todos dentro do aquecimento (aqui 30 s, e o acumulado com os 7
+// descartes é dos 30 s) ficam fora da janela estável: a execução serve para comparar.
+func TestDroppedOnlyInWarmup(t *testing.T) {
+	sc := twoEndpoints
+	sc.Profile.WarmupSeconds = 30
+	s := readTotals(t, cumulativeSSE).Summary(sc)
+	if s.DroppedIterations != 7 || s.DroppedInWarmup != 7 || s.SteadyDropped() != 0 {
+		t.Fatalf("esperava 7 descartes, todos no aquecimento: %+v", s)
+	}
+	if len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "no aquecimento") {
+		t.Fatalf("o aviso deveria dizer que foi no aquecimento: %v", s.Warnings)
+	}
+	// Com 10 s de aquecimento, o acumulado dos 10 s ainda não tinha descarte: os 7 contam.
+	s = readTotals(t, cumulativeSSE).Summary(twoEndpoints)
+	if s.DroppedInWarmup != 0 || s.SteadyDropped() != 7 {
+		t.Fatalf("os 7 descartes vieram depois do aquecimento: %+v", s)
+	}
+}
+
 func TestSummaryWarnings(t *testing.T) {
 	clean := strings.Replace(cumulativeSSE, `"dropped_iterations":{"type":"counter"},`, "", 1)
 	clean = strings.Replace(clean, "data: [[7,2],", "data: [", 1)

@@ -37,6 +37,7 @@ type DashboardReader struct {
 	startMs float64
 	trend   []string
 	totals  *Totals
+	dropped []droppedPoint
 	// Origin, quando definido, é o início da execução: os segundos passam a contar dele, e não
 	// do início do k6 (que sobe uns segundos depois). Assim carga, falhas e CPU ficam alinhadas.
 	Origin time.Time
@@ -86,6 +87,10 @@ func (d *DashboardReader) Event(name string, data []byte) (snap *Snapshot, stop 
 		if v := by["time"]; len(v) > 0 && d.startMs > 0 && v[0] > d.startMs {
 			t.ElapsedSeconds = (v[0] - d.startMs) / 1000
 		}
+		if v := by[metricDropped]; len(v) > 0 && t.ElapsedSeconds > 0 {
+			d.dropped = append(d.dropped, droppedPoint{elapsed: t.ElapsedSeconds, count: v[0]})
+		}
+		t.dropped = d.dropped
 		d.totals = t
 	case "snapshot":
 		by, err := d.values(name, data)

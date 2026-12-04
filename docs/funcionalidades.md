@@ -49,7 +49,7 @@ Um experimento roda o mesmo cenário contra duas versões e decide, sem IA, se a
   - *Inconclusivo:* todo o resto. É um resultado legítimo: os dados não bastam.
 - **Guardas:** taxa de erro, nota de resiliência e CPU do alvo por requisição. Baixar o p95 dobrando os erros não é ganho.
 - **Piso de ruído:** o teste A/A registra o quanto a métrica varia sem nenhuma mudança. Num A/B, um ganho menor que duas vezes esse piso vira "inconclusivo", e a tela avisa quando o cenário nunca teve um A/A.
-- **O que invalida uma execução:** não concluir, falha que não foi aplicada e revertida, requisições descartadas pelo gerador, nenhuma requisição na janela estável ou pods com versões diferentes. Ela é registrada com o motivo e não entra na conta. Se a imagem de um lado mudar no meio do experimento, o resultado é "inconclusivo".
+- **O que invalida uma execução:** não concluir, falha que não foi aplicada e revertida, requisições descartadas pelo gerador depois do aquecimento (descartes só no aquecimento, comuns com o alvo ainda frio, não contam), nenhuma requisição na janela estável ou pods com versões diferentes. Ela é registrada com o motivo e não entra na conta. Se a imagem de um lado mudar no meio do experimento, o resultado é "inconclusivo".
 - **Exige carga por taxa de chegada** nas métricas de latência e erro: com carga em VUs a versão mais rápida receberia mais carga.
 - A execução de um experimento mostra de qual experimento e de que lado ela é. As do lado B não entram no histórico que o chat da IA usa (são de outro alvo).
 

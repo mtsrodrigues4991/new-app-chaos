@@ -75,8 +75,9 @@ func Measure(arm string, m Metric, d RunData) ArmRun {
 		switch {
 		case s == nil:
 			return invalid("a execução não tem o resumo do k6")
-		case s.DroppedIterations > 0:
-			return invalid(fmt.Sprintf("o gerador não entregou a carga pedida (%d requisições descartadas)", s.DroppedIterations))
+		case s.SteadyDropped() > 0:
+			// Descartes só no aquecimento não contam: ele fica fora da janela medida.
+			return invalid(fmt.Sprintf("o gerador não entregou a carga pedida (%d requisições descartadas depois do aquecimento)", s.SteadyDropped()))
 		case s.Steady.Requests == 0:
 			return invalid("nenhuma requisição na janela estável")
 		}

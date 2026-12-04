@@ -31,8 +31,10 @@ type fakeRuns struct {
 	p95Of func(target string, n int) float64
 	// Opcionais.
 	dropped func(target string, n int) int
-	image   func(target string, n int) string
-	busy    int // quantas vezes responder "ocupado" antes de aceitar
+	// droppedInWarmup diz quantas das descartadas foram no aquecimento.
+	droppedInWarmup func(target string, n int) int
+	image           func(target string, n int) string
+	busy            int // quantas vezes responder "ocupado" antes de aceitar
 
 	mu      sync.Mutex
 	order   []string
@@ -65,6 +67,9 @@ func (f *fakeRuns) Start(ctx context.Context, sc scenario.Scenario) (store.Run, 
 		Endpoints: []load.EndpointSummary{{Method: "GET", Path: "/items", Segment: seg}, {Method: "GET", Path: "/compute", Segment: seg}}}
 	if f.dropped != nil {
 		sum.DroppedIterations = f.dropped(tgt, n)
+	}
+	if f.droppedInWarmup != nil {
+		sum.DroppedInWarmup = f.droppedInWarmup(tgt, n)
 	}
 	img := "sha256:" + tgt
 	if f.image != nil {
@@ -190,6 +195,25 @@ func TestInvalidRunsAreReplaced(t *testing.T) {
 	}
 	if r := e.Runs[1]; r.Valid || !strings.Contains(r.Invalid, "37 requisições descartadas") {
 		t.Fatalf("a execução com descarte deveria ser inválida: %+v", r)
+	}
+}
+
+// Descartes só no aquecimento (alvo frio no começo) não tiram a execução da conta: a janela
+// estável recebeu a carga pedida. Descartes depois dele continuam invalidando.
+func TestDroppedOnlyInWarmupStaysValid(t *testing.T) {
+	f := &fakeRuns{
+		p95Of: func(target string, n int) float64 { return around(5, n) },
+		// No A/A os dois lados são o mesmo alvo: n conta as execuções em ordem (A, B, A...).
+		dropped:         func(target string, n int) int { return map[bool]int{true: 90}[n <= 2] },
+		droppedInWarmup: func(target string, n int) int { return map[bool]int{true: 90}[n <= 1] }, // a 3ª descarta depois
+	}
+	m := setup(t, f)
+	e := start(t, m, Spec{})
+	if !e.Runs[0].Valid || !e.Runs[1].Valid {
+		t.Fatalf("descarte só no aquecimento deveria valer: %+v %+v", e.Runs[0], e.Runs[1])
+	}
+	if r := e.Runs[2]; r.Valid || !strings.Contains(r.Invalid, "90 requisições descartadas depois do aquecimento") {
+		t.Fatalf("descarte depois do aquecimento deveria invalidar: %+v", r)
 	}
 }
 
