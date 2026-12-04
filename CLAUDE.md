@@ -46,7 +46,7 @@ O CI (`.github/workflows/ci.yml`) roda também `helm lint`/`helm template` dos c
 da nuvem), `terraform fmt -check` + `validate` em `infra/azure` e `shellcheck -S warning scripts/*.sh`.
 Rode o equivalente localmente quando mexer nessas pastas.
 
-Teste real fica com o Mateus, no WSL dele (veja "Ambiente do Mateus").
+Teste real é na AKS (botões "Ligar"/"Desligar") e no GitHub de verdade; veja "Ambiente do Mateus".
 
 ## Decisões de arquitetura (não mude sem conversar)
 
@@ -83,12 +83,25 @@ Teste real fica com o Mateus, no WSL dele (veja "Ambiente do Mateus").
 
 - Assinatura Pay-As-You-Go pessoal, resource group `new-app`, região `eastus2`, AKS Free, ACR, Terraform em
   `infra/azure`, instalação por `scripts/azure-deploy.sh`.
+- Rede: Azure CNI Overlay com **dataplane Cilium** (`network_data_plane`/`network_policy = "cilium"`, sem
+  kube-proxy, sem ACNS). É o Cilium que aplica as NetworkPolicy do sandbox e do namespace efêmero
+  (`scripts/etapa0-isolamento.sh` confere, com controle positivo).
+- **Helm 3 fixo** (`azure/setup-helm` com `version: v3.22.1`): o Helm 4 aplica server-side e briga com o
+  `admissionsenforcer` da AKS no webhook do cert-manager.
 - GitHub Actions entra via **OIDC** (identidade dona só do RG). Workflows: **"Azure - Ligar ambiente"**
   (`azure-up.yml`, ~20 min) e **"Azure - Desligar ambiente"** (`azure-down.yml`).
 - VMs da família **DASv4** (DASv5 tem cota 0). Cota regional: 10 vCPU + 3 spot. Pools: `apps` 2× D4as_v4,
   `obs` 1× D2as_v4, `load` 1× D2as_v4 spot (k6).
 - URL: https://new-app-chaos-aa7c69.eastus2.cloudapp.azure.com (usuário admin `mateus`).
-- Secrets do repositório (só os nomes): `ANTHROPIC_API_KEY`, `ADMIN_PASSWORD`, `CODE_GITHUB_TOKEN`, opcional `APP_USERS`.
+- Secrets do repositório (só os nomes): `ANTHROPIC_API_KEY`, `ADMIN_PASSWORD`, `CODE_GITHUB_TOKEN` (leitura;
+  recusado pelo GitHub = o app segue sem ele), `PR_GITHUB_TOKEN` (clássico: `repo`, `workflow`,
+  `write:packages`; abre o PR, dispara o `nac-build` deste repositório e é o pull secret `ghcr-pull` do
+  namespace efêmero; com ele o "Ligar" liga sandbox e re-teste), opcional `APP_USERS`. `AUTO_DOWN=true` ligado.
+- O "Ligar" de novo com o cluster ligado atualiza o app, mas **devolve o último backup do banco**: rode
+  `scripts/azure-db-backup.sh backup <storage account>` antes, ou perde o que rodou desde o último "Desligar".
+- Imagens do alvo para o re-teste: privadas em `ghcr.io/mtsrodrigues4991/itau-case-pix`, construídas por
+  `.github/workflows/nac-build.yml` **deste** repositório (o pix é público, e o `GITHUB_TOKEN` de lá
+  publicaria pacote público, sem volta). Nunca torne um pacote público.
 - **Sempre DESLIGAR o ambiente depois de testar** (custa ~US$ 0,55/h ligado). O "Desligar" guarda o banco na storage account e o "Ligar" devolve (`scripts/azure-db-backup.sh`).
 - Nunca escreva segredos em arquivos, commits ou memória.
 
@@ -105,17 +118,28 @@ Teste real fica com o Mateus, no WSL dele (veja "Ambiente do Mateus").
 | #17, #18 | Visual novo laranja-brasa; botão Grafana em `/grafana` |
 | #19–#21 | MVP plus Azure: login, chart da nuvem, Terraform, Ligar/Desligar, CI |
 | #22 | README novo + docs/funcionalidades.md |
+| #23 | CLAUDE.md para o Claude Code local |
+| #24 | Fases 0 a 3 da análise de evolução: medição confiável, experimentos A/B, correção até o PR, re-teste |
+| #25, #26, #27 | Azure: contêiner do backup, pix-postgres/pix-api na AKS, restauração do banco |
+| #28 | Etapa 0, Fase 0: Helm 3 fixo no "Ligar" |
+| #29 | Etapa 0, Fase 1: Cilium, sandbox/efêmero na nuvem com NetworkPolicy e Pod Security |
+| #30 | Etapa 0, Fase 2: build das versões A/B em outro repositório (`buildRepo`), imagem privada |
+| #31, #32, #33 | Etapa 0, Fase 3: token de leitura vencido não trava; Postgres do pix com `max_connections` 300; tag da versão A por tentativa |
 
 ## Próximos passos
 
-- **MVP3: VMs** (carga e caos via SSH). Começar com a entrevista do Mateus.
+- **Etapa 1** do roadmap (pesquisa "Análise crítica do projeto e roadmap", 26/11). Resultado da Etapa 0 em
+  `docs/etapa0/`. Começar com a entrevista do Mateus.
+- **MVP3: VMs** (carga e caos via SSH).
 - Backlog completo no README. Curva de carga desenhável e falhas combinadas **só se ele pedir**.
 
 ## Ambiente e preferências do Mateus
 
-- Windows + WSL (Debian), Docker Engine nativo no WSL (sem Docker Desktop). Usa VS Code.
-- Clone dele: `~/new-app-chaos-1`. Ferramentas (kind, kubectl, helm) em `~/.local/bin` (ponha no `PATH`).
-- Comando usual do KIND: `export PATH="$HOME/.local/bin:$PATH"; OBS=1 PIX_DIR=/mnt/d/Itau/pix ./scripts/kind-up.sh`.
+- Desde dez/2026: **Mac mini arm64 com OrbStack** (`orb start` se o Docker não responder), `az` e `gh` logados.
+  Repositórios em `~/Documents/new-app-chaos/` (`new-app-chaos`, branch `main`, e `itau-case-pix`, branch `master`).
+  Tudo roda na AKS e no GitHub; KIND e modo Docker no Mac estão fora de escopo por enquanto.
+- Antes (histórico): Windows + WSL (Debian), clone em `~/new-app-chaos-1`, KIND com
+  `OBS=1 PIX_DIR=/mnt/d/Itau/pix ./scripts/kind-up.sh`.
 - Conhece bem Java (prefere), e usou krkn em larga escala. Explique Go/React quando não for óbvio.
 - Gosta de entregas em fases, um PR por fase, com ele testando entre elas.
 - Commits e PRs em português, mensagens curtas descrevendo o efeito ("Fase B: falha que não aplica não atrasa as próximas").
