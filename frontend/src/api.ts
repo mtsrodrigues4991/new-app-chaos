@@ -395,7 +395,7 @@ export type FixAttempt = {
 
 export type ExperimentStatus = 'pending' | 'running' | 'completed' | 'aborted' | 'failed';
 export type Outcome = 'melhorou' | 'piorou' | 'sem_diferenca' | 'inconclusivo';
-export type MetricName = 'p50' | 'p95' | 'p99' | 'avg' | 'error_rate' | 'score' | 'cpu_per_request';
+export type MetricName = 'p50' | 'p90' | 'p95' | 'p99' | 'avg' | 'error_rate' | 'score' | 'cpu_per_request';
 export type ExperimentMetric = { name: MetricName; endpoint?: number };
 
 // Comparação de B com A numa métrica: medianas, diferença e intervalo de 95% (bootstrap).

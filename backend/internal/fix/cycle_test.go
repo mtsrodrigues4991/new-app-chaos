@@ -240,7 +240,7 @@ func TestMetricFor(t *testing.T) {
 	load, chaos := k8sScenario(), k8sScenario()
 	chaos.Mode = scenario.ModeChaos
 	for text, want := range map[string]string{
-		"p95 de GET /pix-keys": "p95", "p99": "p99", "taxa de erro": "error_rate", "latência média": "avg", "": "p95", "throughput": "p95", "nota de resiliência": "p95",
+		"p95 de GET /pix-keys": "p95", "p99": "p99", "p90 de GET /api/v1/pix-keys": "p90", "taxa de erro": "error_rate", "latência média": "avg", "": "p95", "throughput": "p95", "nota de resiliência": "p95",
 	} {
 		if got := MetricFor(text, load).Name; got != want {
 			t.Errorf("MetricFor(%q) = %s, esperado %s", text, got, want)

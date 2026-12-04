@@ -34,6 +34,7 @@ func (s Status) Done() bool { return s != Pending && s != Running }
 // várias depois e escolher a que melhorou é erro conhecido.
 const (
 	MetricP50       = "p50"        // ms, janela estável
+	MetricP90       = "p90"        // ms, janela estável
 	MetricP95       = "p95"        // ms, janela estável
 	MetricP99       = "p99"        // ms, janela estável
 	MetricAvg       = "avg"        // ms, janela estável
@@ -52,7 +53,7 @@ type Metric struct {
 }
 
 func latencyMetric(name string) bool {
-	return name == MetricP50 || name == MetricP95 || name == MetricP99 || name == MetricAvg
+	return name == MetricP50 || name == MetricP90 || name == MetricP95 || name == MetricP99 || name == MetricAvg
 }
 
 // Direction diz para que lado a métrica melhora.

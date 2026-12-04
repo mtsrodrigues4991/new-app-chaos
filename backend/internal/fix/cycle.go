@@ -91,6 +91,9 @@ func MetricFor(text string, sc scenario.Scenario) experiment.Metric {
 	switch {
 	case has("p99"):
 		return experiment.Metric{Name: experiment.MetricP99}
+	case has("p90"):
+		// Etapa 0b, ciclo 3: a IA disse "p90" e, sem essa métrica, o re-teste decidiu pelo p95.
+		return experiment.Metric{Name: experiment.MetricP90}
 	case has("p50", "mediana"):
 		return experiment.Metric{Name: experiment.MetricP50}
 	case has("error_rate", "taxa de erro", "erros", "5xx"):
@@ -271,7 +274,7 @@ var outcomeText = map[stats.Outcome]string{
 }
 
 var metricText = map[string]string{
-	experiment.MetricP50: "p50 (ms)", experiment.MetricP95: "p95 (ms)", experiment.MetricP99: "p99 (ms)", experiment.MetricAvg: "latência média (ms)",
+	experiment.MetricP50: "p50 (ms)", experiment.MetricP90: "p90 (ms)", experiment.MetricP95: "p95 (ms)", experiment.MetricP99: "p99 (ms)", experiment.MetricAvg: "latência média (ms)",
 	experiment.MetricErrorRate: "taxa de erro (%)", experiment.MetricScore: "nota de resiliência", experiment.MetricCPUPerRequest: "CPU por requisição",
 }
 
