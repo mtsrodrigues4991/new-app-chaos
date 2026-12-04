@@ -19,6 +19,7 @@ import (
 
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/chaos"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/dockerx"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/invariant"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/load"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/obs"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/probe"
@@ -397,6 +398,24 @@ func (m *Manager) execute(run store.Run, target Target, a *active) {
 		}()
 	}
 
+	// --- invariantes: conferidas do início ao fim, em todos os modos ---
+	var checker *invariant.Checker
+	if len(sc.Invariants) > 0 {
+		checker = invariant.New(sc, started)
+		checker.OnEval = func(at time.Time, o store.InvariantOutcome) {
+			aggMu.Lock()
+			agg.AddInvariant(at, o == store.InvariantViolated, o == store.InvariantInconclusive)
+			aggMu.Unlock()
+		}
+		if checker.HasDuring() {
+			bg.Add(1)
+			go func() {
+				defer bg.Done()
+				checker.Run(bgCtx)
+			}()
+		}
+	}
+
 	// --- falhas da linha do tempo (modos só caos e carga + caos) ---
 	faultCtx, stopFaults := context.WithCancel(runCtx)
 	defer stopFaults()
@@ -440,6 +459,18 @@ func (m *Manager) execute(run store.Run, target Target, a *active) {
 	rest := agg.Flush(load.MaxSecond)
 	aggMu.Unlock()
 	emit(rest)
+	if checker != nil {
+		// Avaliação do fim: falhas revertidas e carga parada, o estado tem que estar coerente.
+		// Não vale numa execução abortada ou com uma falha que não saiu do alvo.
+		if !isAborted() && faultErr == nil {
+			fctx, cancel := context.WithTimeout(ctx, invariant.FinalSettle+30*time.Second)
+			checker.Final(fctx, invariant.FinalSettle)
+			cancel()
+		}
+		if err := m.Store.SaveInvariants(ctx, run.ID, checker.Results()); err != nil {
+			log.Printf("run %s: salvando as invariantes: %v", run.ID, err)
+		}
+	}
 	// Resumo da execução inteira (percentis do k6 sobre todas as requisições). Numa execução
 	// abortada ele cobre só o que rodou; o status da execução diz isso.
 	if totals != nil {

@@ -206,6 +206,10 @@ func Series(d RunData, maxRows int) string {
 	if hasPods {
 		cols = append(cols, "pods_prontos", "pods_total")
 	}
+	hasInv := len(d.Run.Scenario.Invariants) > 0
+	if hasInv {
+		cols = append(cols, "inv_avaliacoes", "inv_violadas", "inv_inconclusivas")
+	}
 	b.WriteString(strings.Join(cols, ",") + "\n")
 	for i := 0; i < len(ws); i += step {
 		grp := ws[i:min(i+step, len(ws))]
@@ -216,6 +220,7 @@ func Series(d RunData, maxRows int) string {
 		var cpu, mem float64
 		var probe *load.Probe
 		var pods *load.PodCount // pior momento do bloco: menos pods prontos
+		var invN, invV, invI int
 		faults := map[string]bool{}
 		for _, w := range grp {
 			rps += w.RPS
@@ -243,6 +248,7 @@ func Series(d RunData, maxRows int) string {
 				pc := *w.Pods
 				pods = &pc
 			}
+			invN, invV, invI = invN+w.InvChecks, invV+w.InvViolations, invI+w.InvInconclusive
 			if f := activeFault(d.Events, d.Run.Scenario.Faults, w.T, end); f != "" {
 				faults[f] = true
 			}
@@ -279,6 +285,9 @@ func Series(d RunData, maxRows int) string {
 			} else {
 				row = append(row, "", "")
 			}
+		}
+		if hasInv {
+			row = append(row, fmt.Sprint(invN), fmt.Sprint(invV), fmt.Sprint(invI))
 		}
 		b.WriteString(strings.Join(row, ",") + "\n")
 	}

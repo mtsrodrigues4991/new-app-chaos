@@ -371,6 +371,7 @@ function isEmpty(v) {
 function compare(op, actual, expected, re) {
   switch (op) {
     case 'equals': return str(actual) === expected;
+    case 'not_equals': return str(actual) !== expected;
     case 'contains': return Array.isArray(actual) ? actual.some((x) => str(x) === expected) : str(actual).indexOf(expected) >= 0;
     case 'matches': return re.test(str(actual));
     case 'not_empty': return !isEmpty(actual);
@@ -395,11 +396,20 @@ function evaluate(a, res, body, vars) {
   const expected = render(a.value || '', vars);
   const re = a.op === 'matches' ? (a.re || new RegExp(expected)) : null;
   switch (a.source) {
-    case 'status': return statusOK(res.status, expected);
+    case 'status': return a.op === 'not_equals' ? !statusOK(res.status, expected) : statusOK(res.status, expected);
     case 'body': return compare(a.op, res.body === null ? undefined : res.body, expected, re);
     case 'header': return compare(a.op, header(res, a.path), expected, re);
     case 'json': {
       const b = body();
+      if (a.op === 'count_max' || a.op === 'unique') {
+        if (b === undefined) return true; // sem corpo JSON não há itens
+        const r = lookup(b, a.path);
+        const its = r.wild ? r.values : Array.isArray(r.values[0]) ? r.values[0] : r.values.filter((v) => v !== undefined && v !== null);
+        if (a.op === 'count_max') return its.length <= Number(expected);
+        const seen = {};
+        for (const v of its) { const k = str(v); if (seen[k]) return false; seen[k] = true; }
+        return true;
+      }
       if (b === undefined) return a.op === 'empty';
       const r = lookup(b, a.path);
       if (!r.wild) return compare(a.op, r.values[0], expected, re);
