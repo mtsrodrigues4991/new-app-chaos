@@ -179,6 +179,9 @@ type SLO struct {
 	P95Ms           float64 `json:"p95Ms"`           // p95 da carga abaixo disso (modos com carga)
 	ErrorRatePct    float64 `json:"errorRatePct"`    // taxa de erro da carga abaixo disso, em %
 	AvailabilityPct float64 `json:"availabilityPct"` // disponibilidade da sonda, em % (modo só caos)
+	// ChecksPassPct é o mínimo de conferências aprovadas das jornadas, em %. Zero = sem esse SLO
+	// (a conferência reprovada ainda conta como erro na taxa de erro).
+	ChecksPassPct float64 `json:"checksPassPct,omitempty"`
 }
 
 // CodeRepo aponta o código da aplicação no GitHub.
@@ -206,7 +209,7 @@ type CodeRepo struct {
 }
 
 // DefaultSLO são os valores sugeridos ao criar um cenário.
-var DefaultSLO = SLO{P95Ms: 500, ErrorRatePct: 1, AvailabilityPct: 99}
+var DefaultSLO = SLO{P95Ms: 500, ErrorRatePct: 1, AvailabilityPct: 99, ChecksPassPct: 99}
 
 // DefaultRequestTimeout é o tempo máximo de cada requisição do k6 quando o cenário não define.
 const DefaultRequestTimeout = 10
@@ -218,8 +221,11 @@ type Scenario struct {
 	Target    Target     `json:"target"`
 	Mode      Mode       `json:"mode"`
 	Endpoints []Endpoint `json:"endpoints"`
-	Profile   Profile    `json:"profile"`
-	Faults    []Fault    `json:"faults,omitempty"`
+	// Journeys, quando há, substituem Endpoints: cada iteração da carga executa uma jornada
+	// (passos em sequência, com variáveis e conferências), sorteada pelo peso.
+	Journeys []Journey `json:"journeys,omitempty"`
+	Profile  Profile   `json:"profile"`
+	Faults   []Fault   `json:"faults,omitempty"`
 	// ProbePath é o endpoint consultado a cada 1 s no modo só caos (ex.: /health).
 	ProbePath string `json:"probePath,omitempty"`
 	// SLO ausente (cenários antigos) usa DefaultSLO.
@@ -290,10 +296,15 @@ func (s Scenario) Validate() error {
 		errs = append(errs, "duração deve estar entre 10 s e 3600 s")
 	}
 	if s.HasLoad() {
-		if len(s.Endpoints) == 0 {
-			errs = append(errs, "adicione pelo menos um endpoint")
+		if s.UsesJourneys() {
+			errs = append(errs, validateJourneys(s.Journeys)...)
+		} else if len(s.Endpoints) == 0 {
+			errs = append(errs, "adicione pelo menos um endpoint ou uma jornada")
 		}
 		for i, e := range s.Endpoints {
+			if s.UsesJourneys() {
+				break // a lista simples fica guardada, mas não roda
+			}
 			if !strings.HasPrefix(e.Path, "/") {
 				errs = append(errs, fmt.Sprintf("endpoint %d: caminho deve começar com /", i+1))
 			}
@@ -328,6 +339,9 @@ func (s Scenario) Validate() error {
 		}
 		if s.SLO.AvailabilityPct < 0 || s.SLO.AvailabilityPct > 100 {
 			errs = append(errs, "SLO de disponibilidade deve estar entre 0% e 100%")
+		}
+		if s.SLO.ChecksPassPct < 0 || s.SLO.ChecksPassPct > 100 {
+			errs = append(errs, "SLO de conferências aprovadas deve estar entre 0% e 100%")
 		}
 	}
 	if s.EffectiveMode() == ModeChaos && !strings.HasPrefix(s.ProbePath, "/") {

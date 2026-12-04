@@ -20,8 +20,10 @@ type Snapshot struct {
 	ErrorRate        float64
 	S2xx, S3xx, S4xx float64
 	S5xx, SNone      float64
-	VUs              float64
-	HasVUs           bool
+	// Conferências das jornadas no segundo (zero sem jornadas).
+	Checks, ChecksFailed float64
+	VUs                  float64
+	HasVUs               bool
 }
 
 // DashboardReader interpreta o stream SSE em /events do dashboard do k6 (k6 0.54).
@@ -144,11 +146,16 @@ func (d *DashboardReader) build(by map[string][]float64) *Snapshot {
 	s := &Snapshot{
 		Requests:  at("http_reqs", 0),
 		ErrorRate: at("http_req_failed", 0),
+		Checks:    at(metricChecks, 0),
 		S2xx:      at("status_2xx", 0),
 		S3xx:      at("status_3xx", 0),
 		S4xx:      at("status_4xx", 0),
 		S5xx:      at("status_5xx", 0),
 		SNone:     at("status_none", 0),
+	}
+	s.ChecksFailed = at(metricChecksFailed, 0)
+	if _, ok := by[metricReqFailed]; ok {
+		s.ErrorRate = at(metricReqFailed, 0) // conta também as conferências reprovadas
 	}
 	if i := trendIdx("med"); i >= 0 {
 		s.P50 = at("http_req_duration", i)

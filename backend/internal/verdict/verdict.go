@@ -106,6 +106,9 @@ func classify(sc scenario.Scenario, slo scenario.SLO, w load.Window) second {
 		s.evaluated = true
 		// Sem latência (nenhuma resposta no segundo) já conta como fora.
 		s.ok = w.P95 != nil && *w.P95 <= slo.P95Ms && load.Val(w.ErrorRate)*100 <= slo.ErrorRatePct
+		if s.ok && slo.ChecksPassPct > 0 && w.Checks > 0 {
+			s.ok = float64(w.Checks-w.ChecksFailed)/float64(w.Checks)*100 >= slo.ChecksPassPct
+		}
 		return s
 	}
 	if w.Probe != nil {
@@ -310,8 +313,10 @@ func recoveryScore(s int) float64 {
 func checks(sc scenario.Scenario, slo scenario.SLO, ws []load.Window) []Check {
 	var out []Check
 	if sc.HasLoad() {
-		var p95ok, p95n, stalled, reqs, failed float64
+		var p95ok, p95n, stalled, reqs, failed, cks, ckFail float64
 		for _, w := range ws {
+			cks += float64(w.Checks)
+			ckFail += float64(w.ChecksFailed)
 			reqs += w.RPS
 			failed += w.RPS * load.Val(w.ErrorRate)
 			switch {
@@ -336,6 +341,11 @@ func checks(sc scenario.Scenario, slo scenario.SLO, ws []load.Window) []Check {
 			e := failed / reqs * 100
 			out = append(out, Check{Name: "taxa de erro da carga", Target: fmt.Sprintf("≤ %s%%", pt(slo.ErrorRatePct, 2)),
 				Actual: fmt.Sprintf("%s%% no total", pt(e, 2)), Pass: e <= slo.ErrorRatePct})
+		}
+		if cks > 0 && slo.ChecksPassPct > 0 {
+			p := (cks - ckFail) / cks * 100
+			out = append(out, Check{Name: "conferências aprovadas", Target: fmt.Sprintf("≥ %s%%", pt(slo.ChecksPassPct, 2)),
+				Actual: fmt.Sprintf("%s%% (%d de %d reprovadas)", pt(math.Floor(p*100)/100, 2), int(ckFail), int(cks)), Pass: p >= slo.ChecksPassPct})
 		}
 	}
 	var probes, ok float64

@@ -1,0 +1,382 @@
+package scenario
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Journey é uma "receita" de usuário virtual: passos em sequência, em que um passo pode usar
+// o que um passo anterior guardou da resposta (ex.: o id criado no POST, usado no GET).
+// Com jornadas no cenário, cada iteração do k6 sorteia uma jornada pelo peso e executa os
+// passos dela, em ordem, com variáveis próprias.
+type Journey struct {
+	Name   string `json:"name"`
+	Weight int    `json:"weight"` // peso relativo entre as jornadas
+	Steps  []Step `json:"steps"`
+}
+
+// Step é uma requisição de uma jornada.
+//
+// Textos aceitam "coringas" entre chaves duplas: {{nome}} é uma variável da jornada (definida
+// em Set ou guardada em Extract por um passo anterior), {{$celular}} é um gerador (ver
+// Generators) e {{nome|mascara}} aplica um filtro (ver Filters).
+type Step struct {
+	Name    string            `json:"name"`
+	Method  string            `json:"method"`
+	Path    string            `json:"path"`
+	Body    string            `json:"body,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	// Once faz o passo rodar só na primeira iteração de cada usuário virtual (ex.: login); o
+	// que ele guarda vale para as iterações seguintes do mesmo usuário virtual.
+	Once bool `json:"once,omitempty"`
+	// Set define variáveis antes da requisição, em ordem (ex.: celular = {{$celular}}).
+	Set []VarDef `json:"set,omitempty"`
+	// Extract guarda partes da resposta em variáveis para os passos seguintes.
+	Extract []Extract `json:"extract,omitempty"`
+	// Asserts são as conferências da resposta. Com uma conferência de status, ela substitui o
+	// critério padrão (2xx/3xx = sucesso): um passo que espera 422 passa com 422.
+	Asserts []Assertion `json:"asserts,omitempty"`
+}
+
+// VarDef define uma variável a partir de um texto com coringas.
+type VarDef struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// ExtractSource é de onde sai o valor guardado.
+type ExtractSource string
+
+const (
+	FromJSON   ExtractSource = "json"   // campo do corpo JSON (Path: id, dados.id, itens[0].id)
+	FromHeader ExtractSource = "header" // cabeçalho da resposta (Path: Location)
+)
+
+// Extract guarda um valor da resposta. Se o valor não vier, a jornada para ali (os passos
+// seguintes dependeriam dele) e isso conta como conferência reprovada.
+type Extract struct {
+	Name string        `json:"name"`
+	From ExtractSource `json:"from"`
+	Path string        `json:"path"`
+}
+
+// AssertSource é a parte da resposta conferida.
+type AssertSource string
+
+const (
+	AssertStatus AssertSource = "status" // código HTTP
+	AssertJSON   AssertSource = "json"   // campo do corpo JSON; [*] confere todos os itens de uma lista
+	AssertBody   AssertSource = "body"   // corpo como texto
+	AssertHeader AssertSource = "header" // cabeçalho (Path = nome)
+)
+
+// AssertOp é a comparação.
+type AssertOp string
+
+const (
+	OpEquals   AssertOp = "equals"    // igual a Value (status: lista "200,201" ou classe "2xx")
+	OpContains AssertOp = "contains"  // texto contém Value (ou lista contém o item)
+	OpMatches  AssertOp = "matches"   // casa a expressão regular Value
+	OpNotEmpty AssertOp = "not_empty" // existe e não é vazio
+	OpEmpty    AssertOp = "empty"     // ausente, nulo ou vazio
+	OpExists   AssertOp = "exists"    // o campo existe (mesmo vazio)
+)
+
+// Assertion é uma conferência da resposta.
+type Assertion struct {
+	Name   string       `json:"name"`
+	Source AssertSource `json:"source"`
+	Path   string       `json:"path,omitempty"`
+	Op     AssertOp     `json:"op"`
+	Value  string       `json:"value,omitempty"`
+}
+
+// Generators são os coringas {{$nome}} que geram um valor novo a cada uso.
+var Generators = map[string]string{
+	"celular":   "celular brasileiro canônico (+5511 9XXXXXXXX)",
+	"cpf":       "CPF com dígitos verificadores válidos (só números)",
+	"cnpj":      "CNPJ com dígitos verificadores válidos (só números)",
+	"email":     "e-mail único",
+	"uuid":      "UUID v4",
+	"randomInt": "inteiro aleatório",
+	"digits":    "N dígitos aleatórios ({{$digits:8}})",
+	"timestamp": "milissegundos desde 1970",
+	"sufixo":    "texto curto e único (base 36)",
+	"vu":        "número do usuário virtual",
+	"iter":      "número da iteração do usuário virtual",
+}
+
+// Filters são os filtros {{var|filtro}}.
+var Filters = map[string]string{
+	"mascara":   "formata CPF, CNPJ ou celular com pontuação",
+	"maiusculo": "converte para maiúsculas",
+	"minusculo": "converte para minúsculas",
+	"url":       "codifica para usar na URL",
+}
+
+// MaxJourneySteps limita os passos de todas as jornadas somados.
+const MaxJourneySteps = 200
+
+var (
+	placeholderRe = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
+	varNameRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+	jsonPathRe    = regexp.MustCompile(`^(\[\*\]|\[\d+\]|[A-Za-z_$][A-Za-z0-9_$-]*)(\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\*\]|\[\d+\])*$`)
+	statusItemRe  = regexp.MustCompile(`^([1-5]xx|[1-5]\d\d)$`)
+)
+
+// Placeholders devolve os coringas de um texto, sem as chaves (ex.: "id", "$celular", "cnpj|mascara").
+func Placeholders(s string) []string {
+	var out []string
+	for _, m := range placeholderRe.FindAllStringSubmatch(s, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// placeholderVar devolve a variável de um coringa ("" para gerador) e um erro de sintaxe.
+func placeholderVar(p string) (string, error) {
+	name, filters, _ := strings.Cut(p, "|")
+	name = strings.TrimSpace(name)
+	if filters != "" {
+		for _, f := range strings.Split(filters, "|") {
+			if _, ok := Filters[strings.TrimSpace(f)]; !ok {
+				return "", fmt.Errorf("filtro desconhecido %q em {{%s}}", strings.TrimSpace(f), p)
+			}
+		}
+	}
+	if strings.HasPrefix(name, "$") {
+		g, arg, hasArg := strings.Cut(name[1:], ":")
+		if _, ok := Generators[g]; !ok {
+			return "", fmt.Errorf("gerador desconhecido {{%s}}", name)
+		}
+		if g == "digits" {
+			n, err := strconv.Atoi(arg)
+			if !hasArg || err != nil || n < 1 || n > 30 {
+				return "", fmt.Errorf("{{$digits:N}} pede N entre 1 e 30")
+			}
+		}
+		return "", nil
+	}
+	if !varNameRe.MatchString(name) {
+		return "", fmt.Errorf("nome de variável inválido em {{%s}}", p)
+	}
+	return name, nil
+}
+
+// UsesJourneys diz se a carga do cenário é por jornadas (e não pela lista simples de endpoints).
+func (s Scenario) UsesJourneys() bool { return len(s.Journeys) > 0 }
+
+// MeasuredRequest é uma requisição com números próprios no resumo: um endpoint, ou um passo
+// de jornada (na ordem das jornadas e dos passos).
+type MeasuredRequest struct {
+	Method  string
+	Path    string
+	Journey string // vazio na lista simples de endpoints
+	Step    string
+}
+
+// Requests devolve as requisições do cenário na ordem em que ganham números próprios.
+func (s Scenario) Requests() []MeasuredRequest {
+	var out []MeasuredRequest
+	if s.UsesJourneys() {
+		for _, j := range s.Journeys {
+			for _, st := range j.Steps {
+				out = append(out, MeasuredRequest{Method: strings.ToUpper(st.Method), Path: st.Path, Journey: j.Name, Step: st.Name})
+			}
+		}
+		return out
+	}
+	for _, e := range s.Endpoints {
+		out = append(out, MeasuredRequest{Method: strings.ToUpper(e.Method), Path: e.Path})
+	}
+	return out
+}
+
+// Assertions devolve as conferências de todas as jornadas, na ordem (jornada, passo, conferência).
+func (s Scenario) Assertions() []AssertionRef {
+	var out []AssertionRef
+	step := 0
+	for _, j := range s.Journeys {
+		for _, st := range j.Steps {
+			for _, a := range st.Asserts {
+				out = append(out, AssertionRef{Request: step, Assertion: a})
+			}
+			step++
+		}
+	}
+	return out
+}
+
+// AssertionRef é uma conferência e o índice da requisição (ver Requests) a que pertence.
+type AssertionRef struct {
+	Request int
+	Assertion
+}
+
+func validMethod(m string) bool {
+	switch strings.ToUpper(m) {
+	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
+		return true
+	}
+	return false
+}
+
+// validateJourneys confere as jornadas: estrutura, coringas e se cada variável usada foi
+// definida antes (num Set do próprio passo ou de um anterior, ou guardada por um passo anterior).
+func validateJourneys(js []Journey) []string {
+	var errs []string
+	total := 0
+	for ji, j := range js {
+		jn := fmt.Sprintf("jornada %d", ji+1)
+		if strings.TrimSpace(j.Name) != "" {
+			jn = fmt.Sprintf("jornada %q", j.Name)
+		}
+		if j.Weight < 1 {
+			errs = append(errs, jn+": peso deve ser pelo menos 1")
+		}
+		if len(j.Steps) == 0 {
+			errs = append(errs, jn+": adicione pelo menos um passo")
+		}
+		total += len(j.Steps)
+		defined := map[string]bool{}
+		onceDone := true // passos "só uma vez" precisam vir antes dos demais
+		for si, st := range j.Steps {
+			sn := fmt.Sprintf("%s, passo %d", jn, si+1)
+			if strings.TrimSpace(st.Name) != "" {
+				sn = fmt.Sprintf("%s, passo %q", jn, st.Name)
+			}
+			if st.Once && !onceDone {
+				errs = append(errs, sn+": passos \"só na primeira iteração\" vêm antes dos demais")
+			}
+			if !st.Once {
+				onceDone = false
+			}
+			if !validMethod(st.Method) {
+				errs = append(errs, fmt.Sprintf("%s: método inválido %q", sn, st.Method))
+			}
+			if !strings.HasPrefix(st.Path, "/") {
+				errs = append(errs, sn+": caminho deve começar com /")
+			}
+			use := func(where, text string) {
+				for _, p := range Placeholders(text) {
+					name, err := placeholderVar(p)
+					if err != nil {
+						errs = append(errs, fmt.Sprintf("%s (%s): %v", sn, where, err))
+						continue
+					}
+					if name != "" && !defined[name] {
+						errs = append(errs, fmt.Sprintf("%s (%s): a variável {{%s}} não foi definida antes", sn, where, name))
+					}
+				}
+			}
+			for _, v := range st.Set {
+				if !varNameRe.MatchString(v.Name) {
+					errs = append(errs, fmt.Sprintf("%s: nome de variável inválido %q", sn, v.Name))
+					continue
+				}
+				use("variável "+v.Name, v.Value)
+				defined[v.Name] = true
+			}
+			use("caminho", st.Path)
+			use("corpo", st.Body)
+			for k, v := range st.Headers {
+				use("cabeçalho "+k, v)
+			}
+			for ai, a := range st.Asserts {
+				an := fmt.Sprintf("%s, conferência %d", sn, ai+1)
+				errs = append(errs, validateAssertion(an, a)...)
+				use(fmt.Sprintf("conferência %d", ai+1), a.Value)
+			}
+			for _, e := range st.Extract {
+				if !varNameRe.MatchString(e.Name) {
+					errs = append(errs, fmt.Sprintf("%s: nome de variável inválido %q", sn, e.Name))
+					continue
+				}
+				switch e.From {
+				case FromJSON:
+					if !jsonPathRe.MatchString(e.Path) {
+						errs = append(errs, fmt.Sprintf("%s: caminho JSON inválido %q para guardar %s", sn, e.Path, e.Name))
+					}
+				case FromHeader:
+					if strings.TrimSpace(e.Path) == "" {
+						errs = append(errs, fmt.Sprintf("%s: informe o cabeçalho para guardar %s", sn, e.Name))
+					}
+				default:
+					errs = append(errs, fmt.Sprintf("%s: origem desconhecida %q para guardar %s", sn, e.From, e.Name))
+				}
+				defined[e.Name] = true
+			}
+		}
+	}
+	if total > MaxJourneySteps {
+		errs = append(errs, fmt.Sprintf("as jornadas somam %d passos; o limite é %d", total, MaxJourneySteps))
+	}
+	return errs
+}
+
+func validateAssertion(name string, a Assertion) []string {
+	var errs []string
+	switch a.Source {
+	case AssertStatus:
+		if a.Op != OpEquals {
+			return []string{name + ": status só aceita \"igual a\""}
+		}
+		for _, it := range strings.Split(a.Value, ",") {
+			if !statusItemRe.MatchString(strings.TrimSpace(it)) {
+				return []string{fmt.Sprintf("%s: status esperado inválido %q (ex.: 200, 200,201 ou 2xx)", name, a.Value)}
+			}
+		}
+		return nil
+	case AssertJSON:
+		if !jsonPathRe.MatchString(a.Path) {
+			errs = append(errs, fmt.Sprintf("%s: caminho JSON inválido %q (ex.: id, dados.nome, itens[0].id, [*].tipo)", name, a.Path))
+		}
+	case AssertHeader:
+		if strings.TrimSpace(a.Path) == "" {
+			errs = append(errs, name+": informe o cabeçalho")
+		}
+	case AssertBody:
+	default:
+		return []string{fmt.Sprintf("%s: origem desconhecida %q", name, a.Source)}
+	}
+	switch a.Op {
+	case OpEquals, OpContains:
+	case OpMatches:
+		if _, err := regexp.Compile(a.Value); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: expressão regular inválida: %v", name, err))
+		}
+	case OpNotEmpty, OpEmpty, OpExists:
+	default:
+		errs = append(errs, fmt.Sprintf("%s: comparação desconhecida %q", name, a.Op))
+	}
+	return errs
+}
+
+// Describe descreve a conferência em português (ex.: "json valorChave igual a {{celular}}").
+func (a Assertion) Describe() string {
+	what := map[AssertSource]string{AssertStatus: "status", AssertJSON: "json " + a.Path, AssertBody: "corpo", AssertHeader: "cabeçalho " + a.Path}[a.Source]
+	switch a.Op {
+	case OpEquals:
+		return fmt.Sprintf("%s igual a %s", what, quoteIfNeeded(a.Value))
+	case OpContains:
+		return fmt.Sprintf("%s contém %s", what, quoteIfNeeded(a.Value))
+	case OpMatches:
+		return fmt.Sprintf("%s casa /%s/", what, a.Value)
+	case OpNotEmpty:
+		return what + " não vazio"
+	case OpEmpty:
+		return what + " vazio"
+	case OpExists:
+		return what + " existe"
+	}
+	return what
+}
+
+func quoteIfNeeded(v string) string {
+	if v == "" || strings.ContainsAny(v, " \t") {
+		return strconv.Quote(v)
+	}
+	return v
+}

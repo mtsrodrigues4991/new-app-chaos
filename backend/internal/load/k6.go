@@ -11,7 +11,11 @@ import (
 
 // MaxMeasuredEndpoints limita os endpoints com métricas próprias: cada um acrescenta três
 // métricas a todo resumo que o k6 publica por segundo. Os demais entram só nos totais.
-const MaxMeasuredEndpoints = 20
+const MaxMeasuredEndpoints = 60
+
+// MaxMeasuredAssertions limita as conferências com contagem própria de reprovações (uma métrica
+// cada). As demais entram só nos totais de conferências.
+const MaxMeasuredAssertions = 150
 
 // Nomes das métricas que o script cria e o leitor do dashboard procura (ver summary.go).
 const (
@@ -19,7 +23,17 @@ const (
 	metricSteadyReqs     = "steady_reqs"
 	metricSteadyErrs     = "steady_errs"
 	metricDropped        = "dropped_iterations" // do próprio k6, só no modelo aberto
+	// metricReqFailed marca cada requisição como falha ou não: sem resposta, código fora de
+	// 200-399 (quando o passo não confere o status) ou conferência reprovada. Substitui o
+	// http_req_failed do k6, que só olha o código.
+	metricReqFailed        = "req_failed"
+	metricChecks           = "chk_total"
+	metricChecksFailed     = "chk_fail"
+	metricSteadyChecks     = "steady_chk_total"
+	metricSteadyChecksFail = "steady_chk_fail"
 )
+
+func assertionMetric(i int) string { return fmt.Sprintf("ck_%d_fail", i) }
 
 func endpointMetric(i int, what string) string { return fmt.Sprintf("ep_%d_%s", i, what) }
 
@@ -66,6 +80,16 @@ func Script(s scenario.Scenario) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var b strings.Builder
+	fmt.Fprintf(&b, commonJS, strings.TrimRight(s.Target.BaseURL, "/"), s.Profile.WarmupSeconds*1000, optionsJSON, s.RequestTimeout())
+	if s.UsesJourneys() {
+		data, err := journeysJSON(s.Journeys)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, journeyJS, data, len(s.Requests()), MaxMeasuredEndpoints, len(s.Assertions()), MaxMeasuredAssertions)
+		return b.String(), nil
+	}
 	eps := make([]scenario.Endpoint, len(s.Endpoints))
 	for i, e := range s.Endpoints {
 		e.Method = strings.ToUpper(e.Method)
@@ -78,69 +102,351 @@ func Script(s scenario.Scenario) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	fmt.Fprintf(&b, endpointJS, endpointsJSON, MaxMeasuredEndpoints)
+	return b.String(), nil
+}
 
-	var b strings.Builder
-	fmt.Fprintf(&b, `import http from 'k6/http';
+// jsStep é um passo de jornada no formato que o script usa.
+type jsStep struct {
+	scenario.Step
+	Method    string             `json:"method"`
+	Idx       int                `json:"idx"`       // índice da requisição medida (ver Scenario.Requests)
+	NeedBody  bool               `json:"needBody"`  // o corpo da resposta é lido (conferência ou extração)
+	HasStatus bool               `json:"hasStatus"` // há conferência de status (substitui o critério padrão)
+	Asserts   []jsAssert         `json:"asserts"`
+	Set       []scenario.VarDef  `json:"set"`
+	Extract   []scenario.Extract `json:"extract"`
+	Headers   map[string]string  `json:"headers"`
+}
+
+type jsAssert struct {
+	scenario.Assertion
+	Idx int `json:"idx"` // índice global da conferência (ver Scenario.Assertions)
+}
+
+type jsJourney struct {
+	Name   string   `json:"name"`
+	Weight int      `json:"weight"`
+	Steps  []jsStep `json:"steps"`
+}
+
+func journeysJSON(js []scenario.Journey) (string, error) {
+	out := make([]jsJourney, 0, len(js))
+	req, ck := 0, 0
+	for _, j := range js {
+		jj := jsJourney{Name: j.Name, Weight: max(1, j.Weight)}
+		for _, st := range j.Steps {
+			s := jsStep{Step: st, Method: strings.ToUpper(st.Method), Idx: req, Asserts: []jsAssert{},
+				Set: st.Set, Extract: st.Extract, Headers: st.Headers}
+			if s.Set == nil {
+				s.Set = []scenario.VarDef{}
+			}
+			if s.Extract == nil {
+				s.Extract = []scenario.Extract{}
+			}
+			if s.Headers == nil {
+				s.Headers = map[string]string{}
+			}
+			req++
+			for _, a := range st.Asserts {
+				s.Asserts = append(s.Asserts, jsAssert{Assertion: a, Idx: ck})
+				ck++
+				switch a.Source {
+				case scenario.AssertJSON, scenario.AssertBody:
+					s.NeedBody = true
+				case scenario.AssertStatus:
+					s.HasStatus = true
+				}
+			}
+			for _, e := range st.Extract {
+				if e.From == scenario.FromJSON {
+					s.NeedBody = true
+				}
+			}
+			jj.Steps = append(jj.Steps, s)
+		}
+		out = append(out, jj)
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
+}
+
+// commonJS é o começo do script, igual nos dois modos: contadores por classe de status e da
+// janela estável. Parâmetros: URL base, aquecimento em ms, opções e timeout em s.
+const commonJS = `import http from 'k6/http';
 import exec from 'k6/execution';
-import { Counter, Trend } from 'k6/metrics';
+import { Counter, Rate, Trend } from 'k6/metrics';
 
 const status2xx = new Counter('status_2xx');
 const status3xx = new Counter('status_3xx');
 const status4xx = new Counter('status_4xx');
 const status5xx = new Counter('status_5xx');
 const statusNone = new Counter('status_none');
+const reqFailed = new Rate('req_failed');
 
 const BASE_URL = %q;
-const ENDPOINTS = %s;
-const TOTAL_WEIGHT = ENDPOINTS.reduce((acc, e) => acc + e.weight, 0);
 const WARMUP_MS = %d;
 
 // Janela estável: só as requisições iniciadas depois do aquecimento.
 const steadyDuration = new Trend('steady_duration', true);
 const steadyReqs = new Counter('steady_reqs');
 const steadyErrs = new Counter('steady_errs');
-const MEASURED = Math.min(ENDPOINTS.length, %d);
-const epDuration = [], epReqs = [], epErrs = [];
-for (let i = 0; i < MEASURED; i++) {
-  epDuration.push(new Trend('ep_' + i + '_duration', true));
-  epReqs.push(new Counter('ep_' + i + '_reqs'));
-  epErrs.push(new Counter('ep_' + i + '_errs'));
-}
 
 export const options = %s;
+const TIMEOUT = '%ds';
 
-function pick() {
-  let r = Math.random() * TOTAL_WEIGHT;
-  for (let i = 0; i < ENDPOINTS.length; i++) {
-    r -= ENDPOINTS[i].weight;
-    if (r <= 0) return i;
-  }
-  return 0;
-}
-
-export default function () {
-  const i = pick();
-  const e = ENDPOINTS[i];
-  const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
-  const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: e.headers || {}, timeout: '%ds' });
-  const s = res.status;
+function countStatus(s) {
   if (s >= 500) status5xx.add(1);
   else if (s >= 400) status4xx.add(1);
   else if (s >= 300) status3xx.add(1);
   else if (s >= 200) status2xx.add(1);
   else statusNone.add(1);
+}
+
+function pickWeighted(list, total) {
+  let r = Math.random() * total;
+  for (let i = 0; i < list.length; i++) {
+    r -= list[i].weight;
+    if (r <= 0) return i;
+  }
+  return 0;
+}
+
+function measured(n, max) {
+  const m = Math.min(n, max);
+  const d = [], r = [], e = [];
+  for (let i = 0; i < m; i++) {
+    d.push(new Trend('ep_' + i + '_duration', true));
+    r.push(new Counter('ep_' + i + '_reqs'));
+    e.push(new Counter('ep_' + i + '_errs'));
+  }
+  return { n: m, duration: d, reqs: r, errs: e };
+}
+
+// record registra uma requisição: taxa de falha (sempre) e números da janela estável.
+function record(ep, i, res, failed, steady) {
+  reqFailed.add(failed);
   if (!steady) return;
-  // Mesmo critério do http_req_failed do k6: sem resposta ou código fora de 200-399.
-  const failed = s < 200 || s >= 400;
   steadyDuration.add(res.timings.duration);
   steadyReqs.add(1);
   if (failed) steadyErrs.add(1);
-  if (i < MEASURED) {
-    epDuration[i].add(res.timings.duration);
-    epReqs[i].add(1);
-    if (failed) epErrs[i].add(1);
+  if (i < ep.n) {
+    ep.duration[i].add(res.timings.duration);
+    ep.reqs[i].add(1);
+    if (failed) ep.errs[i].add(1);
   }
 }
-`, strings.TrimRight(s.Target.BaseURL, "/"), endpointsJSON, s.Profile.WarmupSeconds*1000, MaxMeasuredEndpoints, optionsJSON, s.RequestTimeout())
-	return b.String(), nil
+`
+
+// endpointJS é a carga pela lista simples de endpoints. Parâmetros: endpoints, limite medido.
+const endpointJS = `
+const ENDPOINTS = %s;
+const TOTAL_WEIGHT = ENDPOINTS.reduce((acc, e) => acc + e.weight, 0);
+const EP = measured(ENDPOINTS.length, %d);
+
+export default function () {
+  const i = pickWeighted(ENDPOINTS, TOTAL_WEIGHT);
+  const e = ENDPOINTS[i];
+  const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
+  const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: e.headers || {}, timeout: TIMEOUT });
+  const s = res.status;
+  countStatus(s);
+  // Mesmo critério do http_req_failed do k6: sem resposta ou código fora de 200-399.
+  record(EP, i, res, s < 200 || s >= 400, steady);
 }
+`
+
+// journeyJS é a carga por jornadas. Parâmetros: jornadas, requisições, limite medido,
+// conferências, limite de conferências com contagem própria.
+const journeyJS = `
+const JOURNEYS = %s;
+const TOTAL_WEIGHT = JOURNEYS.reduce((acc, j) => acc + j.weight, 0);
+const EP = measured(%d, %d);
+const ASSERTED = Math.min(%d, %d);
+const ckFail = [];
+for (let i = 0; i < ASSERTED; i++) ckFail.push(new Counter('ck_' + i + '_fail'));
+const chkTotal = new Counter('chk_total');
+const chkFail = new Counter('chk_fail');
+const steadyChkTotal = new Counter('steady_chk_total');
+const steadyChkFail = new Counter('steady_chk_fail');
+
+// --- coringas: {{variavel}}, {{$gerador}}, {{$gerador:arg}}, {{variavel|filtro}} ---
+function rnd(n) { return Math.floor(Math.random() * n); }
+function digits(n) { let s = ''; for (let i = 0; i < n; i++) s += rnd(10); return s; }
+function dv(nums, pesos) { const r = nums.reduce((s, n, i) => s + n * pesos[i], 0) %% 11; return r < 2 ? 0 : 11 - r; }
+function sufixo() { return Date.now().toString(36) + exec.vu.idInTest.toString(36) + rnd(46656).toString(36); }
+const GEN = {
+  celular: () => '+55119' + digits(8),
+  cpf: () => { const d = Array.from({ length: 9 }, () => rnd(10)); d.push(dv(d, [10, 9, 8, 7, 6, 5, 4, 3, 2])); d.push(dv(d, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2])); return d.join(''); },
+  cnpj: () => { const d = Array.from({ length: 12 }, () => rnd(10)); d.push(dv(d, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])); d.push(dv(d, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])); return d.join(''); },
+  email: () => 'u' + sufixo() + '@exemplo.com',
+  uuid: () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = rnd(16); return (c === 'x' ? r : (r & 3) | 8).toString(16); }),
+  randomInt: () => String(rnd(1000000000)),
+  digits: (n) => digits(Number(n)),
+  timestamp: () => String(Date.now()),
+  sufixo: sufixo,
+  vu: () => String(exec.vu.idInTest),
+  iter: () => String(exec.vu.iterationInInstance),
+};
+function mascara(v) {
+  const s = String(v);
+  let m;
+  if (/^\d{11}$/.test(s)) return s.slice(0, 3) + '.' + s.slice(3, 6) + '.' + s.slice(6, 9) + '-' + s.slice(9);
+  if (/^\d{14}$/.test(s)) return s.slice(0, 2) + '.' + s.slice(2, 5) + '.' + s.slice(5, 8) + '/' + s.slice(8, 12) + '-' + s.slice(12);
+  if ((m = /^\+(\d{2})(\d{2})(\d{4,5})(\d{4})$/.exec(s))) return '+' + m[1] + ' (' + m[2] + ') ' + m[3] + '-' + m[4];
+  return s;
+}
+const FILTERS = { mascara: mascara, maiusculo: (v) => String(v).toUpperCase(), minusculo: (v) => String(v).toLowerCase(), url: (v) => encodeURIComponent(String(v)) };
+function value(name, vars) {
+  if (name[0] === '$') {
+    const k = name.indexOf(':');
+    return k < 0 ? GEN[name.slice(1)]() : GEN[name.slice(1, k)](name.slice(k + 1));
+  }
+  const v = vars[name];
+  return v === undefined || v === null ? '' : String(v);
+}
+function render(t, vars) {
+  if (!t || t.indexOf('{{') < 0) return t;
+  return t.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (all, p) => {
+    const parts = p.split('|').map((x) => x.trim());
+    let v = value(parts[0], vars);
+    for (let i = 1; i < parts.length; i++) v = FILTERS[parts[i]](v);
+    return v;
+  });
+}
+
+// --- leitura da resposta ---
+function lookup(obj, path) {
+  const toks = path.match(/\[\*\]|\[\d+\]|[^.\[\]]+/g) || [];
+  let cur = [obj], wild = false;
+  for (const t of toks) {
+    const next = [];
+    for (const c of cur) {
+      if (c === undefined || c === null || typeof c !== 'object') { if (!wild) next.push(undefined); continue; }
+      if (t === '[*]') { wild = true; if (Array.isArray(c)) for (const x of c) next.push(x); }
+      else if (t[0] === '[') next.push(c[Number(t.slice(1, -1))]);
+      else next.push(c[t]);
+    }
+    cur = next;
+  }
+  return { values: cur, wild: wild };
+}
+function header(res, name) {
+  const n = name.toLowerCase();
+  for (const k in res.headers) if (k.toLowerCase() === n) return res.headers[k];
+  return undefined;
+}
+function str(v) { return v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); }
+function isEmpty(v) {
+  if (v === undefined || v === null || v === '') return true;
+  if (Array.isArray(v)) return v.length === 0;
+  if (typeof v === 'object') return Object.keys(v).length === 0;
+  return false;
+}
+function compare(op, actual, expected, re) {
+  switch (op) {
+    case 'equals': return str(actual) === expected;
+    case 'contains': return Array.isArray(actual) ? actual.some((x) => str(x) === expected) : str(actual).indexOf(expected) >= 0;
+    case 'matches': return re.test(str(actual));
+    case 'not_empty': return !isEmpty(actual);
+    case 'empty': return isEmpty(actual);
+    case 'exists': return actual !== undefined;
+  }
+  return false;
+}
+function statusOK(s, expected) {
+  return expected.split(',').some((it) => {
+    it = it.trim();
+    return it.endsWith('xx') ? Math.floor(s / 100) === Number(it[0]) : s === Number(it);
+  });
+}
+for (const j of JOURNEYS) for (const st of j.steps) for (const a of st.asserts) {
+  if (a.op === 'matches' && (a.value || '').indexOf('{{') < 0) a.re = new RegExp(a.value || '');
+}
+function evaluate(a, res, body, vars) {
+  const expected = render(a.value || '', vars);
+  const re = a.op === 'matches' ? (a.re || new RegExp(expected)) : null;
+  switch (a.source) {
+    case 'status': return statusOK(res.status, expected);
+    case 'body': return compare(a.op, res.body === null ? undefined : res.body, expected, re);
+    case 'header': return compare(a.op, header(res, a.path), expected, re);
+    case 'json': {
+      const b = body();
+      if (b === undefined) return a.op === 'empty';
+      const r = lookup(b, a.path);
+      if (!r.wild) return compare(a.op, r.values[0], expected, re);
+      return r.values.every((v) => compare(a.op, v, expected, re));
+    }
+  }
+  return false;
+}
+function extract(e, res, body) {
+  let v;
+  if (e.from === 'header') v = header(res, e.path);
+  else { const b = body(); v = b === undefined ? undefined : lookup(b, e.path).values[0]; }
+  return v === undefined || v === null ? undefined : typeof v === 'object' ? JSON.stringify(v) : v;
+}
+function check(ok, a, steady) {
+  chkTotal.add(1);
+  if (steady) steadyChkTotal.add(1);
+  if (ok) return;
+  chkFail.add(1);
+  if (steady) {
+    steadyChkFail.add(1);
+    if (a && a.idx < ASSERTED) ckFail[a.idx].add(1);
+  }
+}
+
+// vuVars guarda o que os passos "só na primeira iteração" (ex.: login) definiram ou guardaram.
+let vuVars = null;
+
+export default function () {
+  const first = vuVars === null;
+  if (first) vuVars = {};
+  const j = JOURNEYS[pickWeighted(JOURNEYS, TOTAL_WEIGHT)];
+  const vars = Object.assign({}, vuVars);
+  for (const st of j.steps) {
+    if (st.once && !first) continue;
+    for (const d of st.set) {
+      vars[d.name] = render(d.value, vars);
+      if (st.once) vuVars[d.name] = vars[d.name];
+    }
+    const headers = {};
+    for (const k in st.headers) headers[k] = render(st.headers[k], vars);
+    const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
+    const res = http.request(st.method, BASE_URL + render(st.path, vars), st.body ? render(st.body, vars) : null,
+      { headers: headers, timeout: TIMEOUT, responseType: st.needBody ? 'text' : 'none' });
+    const s = res.status;
+    countStatus(s);
+    let parsed = null;
+    const body = () => {
+      if (parsed === null) { try { parsed = { v: res.json() }; } catch (e) { parsed = { v: undefined }; } }
+      return parsed.v;
+    };
+    let failed = st.hasStatus ? s === 0 : s < 200 || s >= 400;
+    for (const a of st.asserts) {
+      const ok = evaluate(a, res, body, vars);
+      check(ok, a, steady);
+      if (!ok) failed = true;
+    }
+    let stop = false;
+    for (const e of st.extract) {
+      const v = extract(e, res, body);
+      if (v === undefined) {
+        // Sem o valor, os passos seguintes não têm o que usar: a jornada para aqui.
+        check(false, null, steady);
+        failed = true;
+        stop = true;
+        continue;
+      }
+      vars[e.name] = v;
+      if (st.once) vuVars[e.name] = v;
+    }
+    record(EP, st.idx, res, failed, steady);
+    if (stop) {
+      if (st.once) vuVars = null; // o login falhou: tenta de novo na próxima iteração
+      return;
+    }
+  }
+}
+`

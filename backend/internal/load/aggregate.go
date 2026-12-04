@@ -18,15 +18,18 @@ type Window struct {
 	ErrorRate *float64 `json:"errorRate"` // 0 a 1
 	// Stalled marca um segundo com usuários virtuais ativos e nenhuma requisição concluída:
 	// as requisições estão presas (ex.: alvo morto). O veredito conta esse segundo como falha.
-	Stalled bool    `json:"stalled,omitempty"`
-	S2xx    int     `json:"s2xx"`
-	S3xx    int     `json:"s3xx"`
-	S4xx    int     `json:"s4xx"`
-	S5xx    int     `json:"s5xx"`
-	SErr    int     `json:"sErr"` // sem resposta (timeout, conexão recusada)
-	VUs     int     `json:"vus"`
-	CPU     float64 `json:"cpu"`   // % de CPU do container alvo (100 = 1 núcleo)
-	MemMB   float64 `json:"memMb"` // memória do container alvo
+	Stalled bool `json:"stalled,omitempty"`
+	S2xx    int  `json:"s2xx"`
+	S3xx    int  `json:"s3xx"`
+	S4xx    int  `json:"s4xx"`
+	S5xx    int  `json:"s5xx"`
+	SErr    int  `json:"sErr"` // sem resposta (timeout, conexão recusada)
+	// Conferências das jornadas avaliadas e reprovadas no segundo (zero sem jornadas).
+	Checks       int     `json:"checks,omitempty"`
+	ChecksFailed int     `json:"checksFailed,omitempty"`
+	VUs          int     `json:"vus"`
+	CPU          float64 `json:"cpu"`   // % de CPU do container alvo (100 = 1 núcleo)
+	MemMB        float64 `json:"memMb"` // memória do container alvo
 	// Probe é o resultado da sonda (modo só caos): uma requisição por segundo.
 	Probe *Probe `json:"probe,omitempty"`
 	// Pods são as réplicas do alvo no Kubernetes (nulo no Docker).
@@ -95,6 +98,7 @@ func (a *Aggregator) AddSnapshot(s *Snapshot) {
 	}
 	b.w.S2xx, b.w.S3xx, b.w.S4xx = int(math.Round(s.S2xx)), int(math.Round(s.S3xx)), int(math.Round(s.S4xx))
 	b.w.S5xx, b.w.SErr = int(math.Round(s.S5xx)), int(math.Round(s.SNone))
+	b.w.Checks, b.w.ChecksFailed = int(math.Round(s.Checks)), int(math.Round(s.ChecksFailed))
 	if s.HasVUs {
 		b.w.VUs, b.hasVUs = int(s.VUs), true
 	}
