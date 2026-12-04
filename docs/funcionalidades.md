@@ -65,11 +65,11 @@ Com o código da aplicação configurado no cenário, cada correção do relató
   2. *agente:* só roda se o patch não aplicou ou se o build da rodada anterior falhou. É o Claude Code em modo restrito, só com ferramentas de arquivo (não executa comandos nem acessa a rede), ignorando o `CLAUDE.md` e os hooks do repositório, com teto de custo. É o único passo que vê a chave da Anthropic;
   3. *build e testes:* a imagem e o comando configurados no cenário (ex.: `maven:3.9-eclipse-temurin-17` e `mvn -B -q verify`). Não vê credencial nenhuma;
   4. *relatório:* escreve o diff e o resultado no log, que é por onde o backend lê.
-  A rede do namespace só sai para o DNS e para a internet (as faixas privadas ficam bloqueadas, o que isola os alvos, o banco do app e a observabilidade). Isso depende de o cluster aplicar NetworkPolicy.
+  A rede do namespace só sai para o DNS e para a internet em 80/443 (as faixas privadas ficam bloqueadas, o que isola os alvos, o banco do app, a observabilidade e os metadados da nuvem). Isso depende de o cluster aplicar NetworkPolicy: na AKS quem aplica é o Cilium; o roteiro `scripts/etapa0-isolamento.sh` confere com saída bruta (resultado em `docs/etapa0/`).
 - **Até 3 rodadas e US$ 3 por tentativa.** Se o build ou os testes falham, o agente recebe o fim do log e tenta de novo. Sem build verde, nenhum PR é aberto.
 - **Publicação sem modelo:** com o build verde, um passo determinístico do backend cria o branch `nac/fix-<id>` com um commit sobre o commit testado e abre o PR **em rascunho**, com a evidência (execução, commit, comando de teste, hipótese de ganho, quem aprovou). Usa o `PR_GITHUB_TOKEN`, um token de escrita separado do de leitura, que o agente nunca vê. O app não faz merge, não aprova PR e não reescreve branch.
 - **Auditoria:** cada tentativa guarda o patch sugerido, as instruções dadas ao agente, o diff e o log de cada rodada, o custo e o resultado. Tentativas interrompidas por reinício do backend não são retomadas.
-- **Configuração:** no cenário, em "Código da aplicação", a imagem de build e o comando de teste. No ambiente, `PR_GITHUB_TOKEN` no `.env` (token fine-grained com Contents e Pull requests em leitura e escrita, só nos repositórios alvo). O `make kind-up` já liga o sandbox; na Azure ele fica desligado (o cluster de hoje não aplica NetworkPolicy).
+- **Configuração:** no cenário, em "Código da aplicação", a imagem de build e o comando de teste. No ambiente, `PR_GITHUB_TOKEN` no `.env` (token fine-grained com Contents e Pull requests em leitura e escrita, só nos repositórios alvo). O `make kind-up` já liga o sandbox; na Azure o "Ligar" liga o sandbox e o re-teste sempre que o secret `PR_GITHUB_TOKEN` existe.
 
 ### Depois do PR: re-testar e comentar o resultado
 
@@ -81,7 +81,13 @@ Se o cenário também disser como o CI do repositório constrói a imagem (o wor
 4. **Comentário no PR** com a decisão, as medianas, o intervalo de 95%, as guardas e o piso de ruído. Se o re-teste não chegar a um resultado, o PR recebe um comentário dizendo que o ganho não foi medido.
 5. **Limpeza.** As cópias são apagadas em qualquer desfecho, e de novo na subida do backend se ele caiu no meio.
 
-Limites: só alvos no Kubernetes; o alvo precisa ser autocontido (um Deployment que usa Secret, ConfigMap ou volume do namespace dele é recusado, em vez de copiado pela metade); o cenário precisa de carga por taxa de chegada. No cenário: "Workflow de build" e "Imagem publicada". No ambiente: o `PR_GITHUB_TOKEN` precisa também da permissão Actions (leitura e escrita), e o cluster precisa conseguir baixar a imagem (pacote público, ou um Secret de pull no namespace efêmero, informado em `EPHEMERAL_PULL_SECRET`).
+**O workflow de build pode estar em outro repositório** ("Repositório do workflow" e "Branch do workflow" no cenário). É o caso do itau-case-pix: ele é público, e um pacote publicado pelo `GITHUB_TOKEN` de um workflow herda a visibilidade do repositório (ficaria público, sem volta). Por isso o build roda no `.github/workflows/nac-build.yml` do new-app-chaos, que recebe também o input `repo`, só aceita repositórios do mesmo dono e publica com o `PR_GITHUB_TOKEN` (pacote privado).
+
+**Isolamento do namespace efêmero** (lá roda o código de um PR): Pod Security `restricted` (as cópias saem sem root, sem escalada de privilégio e sem capabilities) e NetworkPolicy: entram só o k6 e o backend do app; saem só o DNS e as dependências listadas em `ephemeral.allowEgressTo` do chart (na Azure, o Postgres do pix). Sem internet, sem os alvos de verdade, sem o Grafana e sem os metadados da nuvem. Na Azure, o Secret de pull `ghcr-pull` desse namespace é criado a partir do `PR_GITHUB_TOKEN`.
+
+**A dependência compartilhada precisa comportar o alvo e as duas cópias.** No pix, cada pod abre 40 conexões com o banco; com o alvo (2 pods) e as cópias A e B (2 pods cada), são 240. Por isso o `pix-postgres` sobe com `max_connections=300`.
+
+Limites: só alvos no Kubernetes; o alvo precisa ser autocontido (um Deployment que usa Secret, ConfigMap ou volume do namespace dele é recusado, em vez de copiado pela metade); o cenário precisa de carga por taxa de chegada. No cenário: "Workflow de build" e "Imagem publicada". No ambiente: o `PR_GITHUB_TOKEN` precisa também da permissão de disparar workflows (Actions, ou o escopo `workflow` num token clássico), e o cluster precisa conseguir baixar a imagem (pacote público, ou um Secret de pull no namespace efêmero, informado em `EPHEMERAL_PULL_SECRET`).
 
 ## Caos
 

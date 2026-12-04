@@ -122,7 +122,7 @@ O ambiente fica na Azure com HTTPS e login, e liga e desliga por botões no GitH
 
 > https://new-app-chaos-aa7c69.eastus2.cloudapp.azure.com
 
-**Para desligar:** em **Actions → Azure - Desligar ambiente → Run workflow**. Para desligar sozinho todo dia às 2h (Brasília), crie a variável de repositório `AUTO_DOWN=true`.
+**Para desligar:** em **Actions → Azure - Desligar ambiente → Run workflow**. A variável de repositório `AUTO_DOWN=true` (ligada desde 03/12/2026) desliga sozinho todo dia às 2h (Brasília).
 
 **Login:** o usuário `mateus` usa a senha do secret `ADMIN_PASSWORD`. Ele cria contas para convidados em **Usuários**, dentro do app. O login também protege a API e o Grafana.
 
@@ -137,7 +137,8 @@ O ambiente fica na Azure com HTTPS e login, e liga e desliga por botões no GitH
    |---|---|---|
    | `ADMIN_PASSWORD` | sim | Senha do administrador |
    | `ANTHROPIC_API_KEY` | para a IA | Análise e chat |
-   | `CODE_GITHUB_TOKEN` | não | IA lendo repositórios privados |
+   | `CODE_GITHUB_TOKEN` | não | IA lendo repositórios privados (só leitura; se o GitHub recusar, o app segue sem ele) |
+   | `PR_GITHUB_TOKEN` | para as correções | Token clássico com `repo`, `workflow` e `write:packages`: abre o PR em rascunho, dispara o `nac-build` e baixa as imagens privadas do GHCR. Liga o sandbox e o re-teste na nuvem. Nunca entra num pod |
    | `APP_USERS` | não | Contas extras, uma por linha, no formato `nome:senha` |
 
 4. Rode **Azure - Ligar ambiente**.
@@ -238,7 +239,8 @@ docs/                especificação e funcionalidades
 - **Fase 0 da [análise de evolução](docs/analise-evolucao.md), medição confiável:** carga por taxa de chegada, aquecimento, números da execução inteira e por endpoint, versão testada (imagem e commit) em cada execução, IA lendo o commit que rodou e trava de namespaces. Resultado medido em [docs/resultados/fase-0-medicao-confiavel.md](docs/resultados/fase-0-medicao-confiavel.md).
 - **Fase 1, antes e depois com estatística:** experimentos A/B e A/A com execuções intercaladas, regra de decisão sem IA (intervalo de 95% por bootstrap, limite prático, guardas e piso de ruído). Prova em [docs/resultados/fase-1-experimentos.md](docs/resultados/fase-1-experimentos.md).
 - **Fase 2, da sugestão ao PR:** patch conferido, tentativa com aprovação, sandbox e PR em rascunho. Provada com um PR real: [itau-case-pix#1](https://github.com/mtsrodrigues4991/itau-case-pix/pull/1).
-- **Fase 3, re-teste depois do PR:** build das versões no CI do alvo, cópias A e B, experimento e comentário no PR. Implementada e testada com simuladores; o que falta para rodar de ponta a ponta está em [docs/analise-evolucao.md](docs/analise-evolucao.md).
+- **Fase 3, re-teste depois do PR:** build das versões A e B, cópias A e B, experimento e comentário no PR.
+- **Etapa 0, o ciclo na nuvem:** AKS com Cilium aplicando a rede do sandbox e do namespace efêmero (teste de isolamento com controle positivo), imagens do alvo privadas no GHCR e o ciclo rodando na AKS com o itau-case-pix. Resultado em [docs/etapa0/](docs/etapa0/).
 
 ### 📋 Backlog
 

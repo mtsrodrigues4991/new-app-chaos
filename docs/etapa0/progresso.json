@@ -13,8 +13,8 @@
       "sessao": "Fase 1-3",
       "ligar_run": "47232511866",
       "inicio": "2026-12-04T00:00:45Z",
-      "desligar_run": null,
-      "fim": null
+      "desligar_run": "47258179939",
+      "fim": "2026-12-04T03:25:09Z (az aks show: ResourceNotFound às 03:25:23Z)"
     }
   ],
   "itens": [
@@ -51,20 +51,21 @@
     {
       "id": "fase2",
       "descricao": "Dockerfile + nac-build no pix, imagem privada no GHCR, pull secret",
-      "passes": false,
-      "evidencia": "pix PR #2 mergeado (Dockerfile USER 10001 + nac-build com NAC_GHCR_TOKEN, sem uso). Mateus pediu usar só o PR_GITHUB_TOKEN: build passa para .github/workflows/nac-build.yml deste repositório (Code.BuildRepo)."
+      "passes": true,
+      "evidencia": "PR #30: nac-build no new-app-chaos com PR_GITHUB_TOKEN; pacote privado (anônimo 403); pull no efêmero ok"
     },
     {
       "id": "fase3",
       "descricao": "A/A + 2 ciclos A/B ponta a ponta",
-      "passes": false,
-      "evidencia": ""
+      "passes": true,
+      "evidencia": "ciclos 3 (562bb571ead2da20, pix#5) e 4 (ae709bea58ab21e6, pix#6): melhorou, p95 ~61→~31 ms; ciclo 1 falhou (conexões), ciclo 2 inconclusivo (imagem em cache); ver relatorio.md"
     },
     {
       "id": "fase4",
       "descricao": "Docs",
-      "passes": false,
-      "evidencia": ""
+      "passes": true,
+      "evidencia": "CLAUDE.md, README, funcionalidades.md, docs/etapa0/relatorio.md"
     }
-  ]
+  ],
+  "total_horas": 3.75
 }
