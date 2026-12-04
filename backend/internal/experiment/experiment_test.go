@@ -344,3 +344,54 @@ func TestBusyAndRecover(t *testing.T) {
 		t.Fatalf("experimento interrompido: %+v", got)
 	}
 }
+
+// Caso real da Etapa 0b (experimento 56d6ba31f7e6b82d): B com pool de 2 conexões tinha p95 de
+// ~1,7 s contra 61 ms de A, prendia os 100 VUs e o k6 descartava ~2400 requisições em toda
+// execução de B. Todas saíam inválidas e o experimento terminava "inconclusivo". Agora: B
+// satura o gerador sempre, A nunca, então B piorou; e o experimento para depois de 5 pares.
+func TestGeneratorSaturatedOnlyByBIsWorsened(t *testing.T) {
+	f := &fakeRuns{
+		p95Of: func(target string, n int) float64 {
+			if target == "demo-api-b" {
+				return 1700
+			}
+			return around(61, n)
+		},
+		dropped: func(target string, n int) int { return map[bool]int{true: 2400}[target == "demo-api-b"] },
+	}
+	m := setup(t, f)
+	e := start(t, m, Spec{B: slowB})
+	if e.Result == nil || e.Result.Outcome != stats.Worsened || !containsNote(e.Result.Notes, "Gerador saturado só em B") {
+		t.Fatalf("B que sempre satura o gerador piorou: %+v", e.Result)
+	}
+	if len(e.Runs) != 10 {
+		t.Fatalf("decidido no 5º par, sem rodar até o teto: %d execuções", len(e.Runs))
+	}
+}
+
+// O espelho: a versão atual (A) trava o gerador e a correção (B) não. É o que se espera de
+// uma correção para um alvo que trava quando a dependência cai.
+func TestGeneratorSaturatedOnlyByAIsImproved(t *testing.T) {
+	f := &fakeRuns{
+		p95Of:   func(target string, n int) float64 { return around(61, n) },
+		dropped: func(target string, n int) int { return map[bool]int{true: 1400}[target != "demo-api-b"] },
+	}
+	m := setup(t, f)
+	e := start(t, m, Spec{B: slowB})
+	if e.Result == nil || e.Result.Outcome != stats.Improved || !containsNote(e.Result.Notes, "Gerador saturado só em A") {
+		t.Fatalf("A que sempre satura e B que aguenta: melhorou. %+v", e.Result)
+	}
+}
+
+// Os dois lados saturam: não dá para dizer quem é pior, continua inconclusivo.
+func TestGeneratorSaturatedByBothStaysInconclusive(t *testing.T) {
+	f := &fakeRuns{
+		p95Of:   func(target string, n int) float64 { return around(61, n) },
+		dropped: func(target string, n int) int { return 500 },
+	}
+	m := setup(t, f)
+	e := start(t, m, Spec{B: slowB, MaxRuns: 5})
+	if e.Result != nil && e.Result.Outcome != stats.Inconclusive {
+		t.Fatalf("os dois saturam: inconclusivo. %+v", e.Result)
+	}
+}
