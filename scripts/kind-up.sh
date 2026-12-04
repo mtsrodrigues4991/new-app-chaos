@@ -192,6 +192,10 @@ if [[ -z "${ONLY_APP:-}" ]]; then
       kubectl -n "$ns" rollout status "$d" --timeout 5m || echo "aviso: $ns/${d#*/} não ficou pronto; veja kubectl -n $ns describe ${d}"
     done
   done
+  if [[ " $TARGETS " == *" pix "* ]]; then
+    step "Chaves de exemplo no pix"
+    "$(dirname "$0")/pix-seed.sh" pix || echo "aviso: o pix ficou sem as chaves de exemplo; rode scripts/pix-seed.sh"
+  fi
 fi
 
 # Porta real do host (o cluster pode ter sido criado com outro UI_PORT).

@@ -101,6 +101,8 @@ Abra http://localhost:3000. Para o Grafana, use o botão **Grafana** na barra la
 | pix-api + pix-postgres | `pix` | `http://pix-api.pix:8080` ([itau-case-pix](https://github.com/mtsrodrigues4991/itau-case-pix)) |
 | svc-pedido, svc-pagamento, svc-catalogo | `dorigao` | `http://svc-pedido.dorigao:8080` (`/api/pedido`, `/api/pagamento`, `/api/catalogo`) |
 
+O banco do pix nasce vazio; o `make kind-up` e o "Ligar" cadastram chaves de exemplo na conta 1234/12345678 (`scripts/pix-seed.sh`), a que os cenários do pix consultam.
+
 <details>
 <summary>Opções e problemas comuns</summary>
 
