@@ -77,7 +77,7 @@ Se o cenário também disser como o CI do repositório constrói a imagem (o wor
 
 1. **Build no CI do repositório alvo.** O app dispara o workflow `nac-build.yml` do repositório (modelo em `deploy/target-ci/`) duas vezes: para o commit que rodou no teste (versão A) e para o branch do PR (versão B). As duas imagens saem do mesmo pipeline, e as credenciais de build e de registry ficam no repositório, fora do alcance do app e do agente.
 2. **Cópias A e B.** As duas versões sobem num namespace separado, como cópias do Deployment do alvo em que só a imagem muda. O Deployment de referência nunca é tocado. As dependências não são copiadas: as cópias falam com as mesmas, por apelidos com os nomes que o alvo já usa (ex.: `pix-postgres`).
-3. **Experimento A/B** contra as cópias, com a métrica que a correção disse que melhoraria (na dúvida, p95) e a mesma regra estatística dos outros experimentos.
+3. **Experimento A/B** contra as cópias, com a métrica que a correção disse que melhoraria (na dúvida, p95) e a mesma regra estatística dos outros experimentos. As **duas primeiras execuções de cada lado são de aquecimento** e não entram na conta: um Deployment recém-criado mede diferente nas primeiras execuções com falha (na Etapa 0b, ~92 ms nas duas primeiras e ~61 ms depois, com a mesma imagem), e as cópias são sempre recém-criadas.
 4. **Comentário no PR** com a decisão, as medianas, o intervalo de 95%, as guardas e o piso de ruído. Se o re-teste não chegar a um resultado, o PR recebe um comentário dizendo que o ganho não foi medido.
 5. **Limpeza.** As cópias são apagadas em qualquer desfecho, e de novo na subida do backend se ele caiu no meio.
 
