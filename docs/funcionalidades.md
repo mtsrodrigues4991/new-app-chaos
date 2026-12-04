@@ -45,7 +45,7 @@ Um experimento roda o mesmo cenário contra duas versões e decide, sem IA, se a
 - **Regra de decisão** (pacote `internal/stats`): intervalo de 95% da diferença das medianas, por bootstrap com semente fixa, contra um limite prático (padrão: 5% da mediana de A).
   - *Sem diferença:* o intervalo inteiro cabe dentro do limite prático.
   - *Melhorou:* o intervalo exclui zero para o lado bom e o ganho passa do limite prático.
-  - *Piorou:* o intervalo exclui zero para o lado ruim, ou uma métrica de guarda piorou.
+  - *Piorou:* o intervalo exclui zero para o lado ruim e a perda passa do limite prático, ou uma métrica de guarda piorou. Uma piora real mas menor que o limite (por exemplo, 0,2% puxado por uma execução fora da curva) dá "inconclusivo", como o ganho pequeno.
   - *Inconclusivo:* todo o resto. É um resultado legítimo: os dados não bastam.
 - **Guardas:** taxa de erro, nota de resiliência e CPU do alvo por requisição. Baixar o p95 dobrando os erros não é ganho.
 - **Piso de ruído:** o teste A/A registra o quanto a métrica varia sem nenhuma mudança. Num A/B, um ganho menor que duas vezes esse piso vira "inconclusivo", e a tela avisa quando o cenário nunca teve um A/A.

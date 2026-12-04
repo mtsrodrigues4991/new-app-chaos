@@ -111,7 +111,9 @@ func MedianDiffInterval(a, b []float64) (lo, hi float64) {
 //   - sem diferença: o intervalo inteiro cabe dentro do limite prático (qualquer diferença
 //     real é pequena demais para importar);
 //   - melhorou: o intervalo exclui zero para o lado bom e o ganho passa do limite prático;
-//   - piorou: o intervalo exclui zero para o lado ruim;
+//   - piorou: o intervalo exclui zero para o lado ruim e a perda passa do limite prático
+//     (a mesma exigência da melhora: uma piora real, mas pequena demais para importar,
+//     não condena a versão);
 //   - inconclusivo: todo o resto, inclusive menos de MinRuns execuções de um lado. É um
 //     resultado legítimo: os dados não bastam para afirmar nada.
 func Compare(a, b []float64, dir Direction, m Margin) Comparison {
@@ -142,10 +144,12 @@ func Compare(a, b []float64, dir Direction, m Margin) Comparison {
 		c.Outcome, c.Why = NoDifference, "o intervalo de 95% da diferença cabe inteiro dentro do limite prático"
 	case gLo > 0 && gain >= c.MarginAbs:
 		c.Outcome, c.Why = Improved, "o intervalo de 95% exclui zero para o lado bom e o ganho passa do limite prático"
-	case gHi < 0:
-		c.Outcome, c.Why = Worsened, "o intervalo de 95% exclui zero para o lado ruim"
+	case gHi < 0 && -gain >= c.MarginAbs:
+		c.Outcome, c.Why = Worsened, "o intervalo de 95% exclui zero para o lado ruim e a perda passa do limite prático"
 	case gLo > 0:
 		c.Why = "há ganho, mas menor que o limite prático"
+	case gHi < 0:
+		c.Why = "há piora, mas menor que o limite prático"
 	default:
 		c.Why = "o intervalo de 95% inclui zero e é mais largo que o limite prático: o ruído não deixa afirmar"
 	}
