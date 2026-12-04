@@ -246,6 +246,8 @@ docs/                especificação e funcionalidades
 
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
 
+- **Etapa 3, fase 1, hipóteses a partir do código:** a IA lê o código e levanta suspeitas nos três eixos (desempenho, resiliência, segurança), cada uma com um experimento executável; o experimento roda contra o alvo e a hipótese sai confirmada, refutada ou inconclusiva por uma regra sem IA. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#hipóteses-a-partir-do-código-motor-de-prova).
+
 ### 📋 Backlog
 
 **Próximo**

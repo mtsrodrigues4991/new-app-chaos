@@ -230,7 +230,8 @@ type Input struct {
 	Code      *coderepo.Browser // código da aplicação (nil se o cenário não tem repositório)
 }
 
-func codeTools(b *coderepo.Browser) []ai.Tool {
+// CodeTools são as ferramentas de leitura do código (listar, buscar, abrir) para a IA.
+func CodeTools(b *coderepo.Browser) []ai.Tool {
 	if b == nil {
 		return nil
 	}
@@ -279,7 +280,7 @@ func Analyze(ctx context.Context, p ai.Provider, model string, in Input) (Report
 		Messages:  []ai.Message{{Role: "user", Content: task}},
 		Schema:    reportSchema(in.Reference != nil, in.Code != nil),
 		MaxTokens: 16000,
-		Tools:     codeTools(in.Code),
+		Tools:     CodeTools(in.Code),
 	}
 	// O formato garante os campos, não o conteúdo: na Etapa 0b uma análise voltou com o resumo,
 	// as causas e as correções vazios (só o ponto de quebra preenchido) e foi salva assim. Um
@@ -358,7 +359,7 @@ func Chat(ctx context.Context, p ai.Provider, model string, in Input, history []
 		Context:   evidence(in),
 		Messages:  history,
 		MaxTokens: 8000,
-		Tools:     codeTools(in.Code),
+		Tools:     CodeTools(in.Code),
 	})
 	if err != nil {
 		return "", resp, err

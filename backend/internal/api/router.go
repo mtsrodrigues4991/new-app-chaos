@@ -20,6 +20,7 @@ import (
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/dockerx"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/experiment"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/fix"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/hypothesis"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/kube"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/load"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/runner"
@@ -45,6 +46,8 @@ type Server struct {
 	Auth *auth.Service
 	// Guard limita alvos e uso da IA no modo nuvem (zero = sem limites).
 	Guard *Guard
+	// Hypotheses levanta suspeitas a partir do código e roda os experimentos delas (nil = indisponível).
+	Hypotheses *hypothesis.Manager
 }
 
 func (s *Server) Router() http.Handler {
@@ -102,6 +105,17 @@ func (s *Server) Router() http.Handler {
 	r.Post("/api/experiments", s.createExperiment)
 	r.Get("/api/experiments/{id}", s.getExperiment)
 	r.Post("/api/experiments/{id}/abort", s.abortExperiment)
+
+	r.Post("/api/scenarios/{id}/hypotheses", s.generateHypotheses)
+	r.Get("/api/hypotheses", s.listHypotheses)
+	r.Get("/api/hypotheses/{id}", s.getHypothesis)
+	r.Put("/api/hypotheses/{id}/plan", s.updateHypothesisPlan)
+	r.Post("/api/hypotheses/{id}/run", s.runHypothesis)
+	r.Post("/api/hypotheses/{id}/abort", s.abortHypothesis)
+	r.Post("/api/hypotheses/{id}/dismiss", s.dismissHypothesis)
+	r.Post("/api/hypotheses/{id}/regression-scenario", s.hypothesisRegression)
+	r.Get("/api/hypothesis-generations", s.listGenerations)
+	r.Get("/api/hypothesis-generations/{id}", s.getGeneration)
 
 	r.Get("/api/settings/ai", s.getAISettings)
 	r.Put("/api/settings/ai", s.putAISettings)
@@ -201,7 +215,8 @@ func decodeScenario(r *http.Request) (scenario.Scenario, error) {
 // checkScenario confere para onde o cenário manda carga (URL base) e onde injeta falhas
 // (namespace do alvo e das dependências). Roda ao salvar e de novo ao disparar: um cenário
 // salvo antes de uma trava existir não passa por ela.
-func (s *Server) checkScenario(sc scenario.Scenario) error {
+// CheckScenario aplica as travas do ambiente (alvos e namespaces permitidos) a um cenário.
+func (s *Server) CheckScenario(sc scenario.Scenario) error {
 	if err := s.Guard.CheckTarget(sc.Target.BaseURL); err != nil {
 		return err
 	}
@@ -215,7 +230,7 @@ func (s *Server) checkScenario(sc scenario.Scenario) error {
 func (s *Server) createScenario(w http.ResponseWriter, r *http.Request) {
 	sc, err := decodeScenario(r)
 	if err == nil {
-		err = s.checkScenario(sc)
+		err = s.CheckScenario(sc)
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -237,7 +252,7 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	sc, err := decodeScenario(r)
 	if err == nil {
-		err = s.checkScenario(sc)
+		err = s.CheckScenario(sc)
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -267,7 +282,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
-	if err := s.checkScenario(sc); err != nil {
+	if err := s.CheckScenario(sc); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -333,8 +348,14 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		Summary *load.Summary `json:"summary,omitempty"`
 		// Experiment: o experimento que disparou esta execução e de que lado ela é (ausente nas avulsas).
 		Experiment *store.RunTag `json:"experiment,omitempty"`
+		// HypothesisID: a hipótese cujo experimento disparou esta execução (ausente nas demais).
+		HypothesisID string `json:"hypothesisId,omitempty"`
 	}{Run: d.Run, Windows: d.Windows, FaultEvents: d.Events, ReferenceRunID: refID, Versions: d.Versions, Summary: d.Summary}
 	if out.Experiment, err = s.Store.RunTagOf(r.Context(), d.Run.ID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if out.HypothesisID, err = s.Store.HypothesisOfRun(r.Context(), d.Run.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
