@@ -155,7 +155,7 @@ func (s Spec) Validate(sc scenario.Scenario) error {
 			// No modelo fechado a versão mais rápida recebe mais carga: as latências não são comparáveis.
 			errs = append(errs, "o cenário usa carga em VUs; para comparar duas versões, mude o perfil para taxa de chegada")
 		}
-		if e := s.Metric.Endpoint; e != nil && (*e < 0 || *e >= len(sc.Endpoints)) {
+		if e := s.Metric.Endpoint; e != nil && (*e < 0 || *e >= len(sc.Requests())) {
 			errs = append(errs, "o endpoint escolhido não existe no cenário")
 		}
 	case s.Metric.Name == MetricScore:

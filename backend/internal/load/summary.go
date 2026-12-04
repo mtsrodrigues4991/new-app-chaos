@@ -3,6 +3,7 @@ package load
 import (
 	"fmt"
 	"math"
+	"sort"
 
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/scenario"
 )
@@ -24,6 +25,8 @@ type Summary struct {
 	Endpoints []EndpointSummary `json:"endpoints"`
 	// UnmeasuredEndpoints são os endpoints além de MaxMeasuredEndpoints (só nos totais).
 	UnmeasuredEndpoints int `json:"unmeasuredEndpoints,omitempty"`
+	// Checks são as conferências das jornadas na janela estável (nulo sem jornadas).
+	Checks *ChecksSummary `json:"checks,omitempty"`
 	// DroppedIterations são as requisições que o k6 deixou de disparar por falta de VU livre
 	// (modelo aberto). Acima de zero, a carga entregue foi menor que a pedida.
 	DroppedIterations int `json:"droppedIterations,omitempty"`
@@ -49,11 +52,38 @@ type Segment struct {
 	MaxMs        float64 `json:"maxMs"`
 }
 
-// EndpointSummary são os números de um endpoint na janela estável.
+// EndpointSummary são os números de um endpoint (ou passo de jornada) na janela estável.
 type EndpointSummary struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
+	Method  string `json:"method"`
+	Path    string `json:"path"`
+	Journey string `json:"journey,omitempty"`
+	Step    string `json:"step,omitempty"`
 	Segment
+}
+
+// ChecksSummary são as conferências das jornadas na janela estável.
+type ChecksSummary struct {
+	Total   int     `json:"total"`
+	Failed  int     `json:"failed"`
+	PassPct float64 `json:"passPct"`
+	// Failing são as conferências que reprovaram pelo menos uma vez, da que mais reprovou para
+	// a que menos (só as com contagem própria; ver MaxMeasuredAssertions).
+	Failing []AssertionResult `json:"failing,omitempty"`
+	// Unmeasured são as conferências além do limite, que entram só nos totais.
+	Unmeasured int `json:"unmeasured,omitempty"`
+}
+
+// AssertionResult é uma conferência e quantas vezes reprovou.
+type AssertionResult struct {
+	Request int    `json:"request"` // índice em Endpoints
+	Journey string `json:"journey"`
+	Step    string `json:"step"`
+	Name    string `json:"name"`
+	// Rule descreve a conferência (ex.: "json valorChave igual a {{celular}}").
+	Rule     string  `json:"rule"`
+	Failed   int     `json:"failed"`
+	Requests int     `json:"requests"` // vezes em que o passo rodou na janela estável
+	FailPct  float64 `json:"failPct"`
 }
 
 // Totals é o último acumulado publicado pelo dashboard do k6 (evento "cumulative").
@@ -87,6 +117,8 @@ func (t *Totals) droppedUntil(sec float64) float64 {
 
 // SteadyDropped são as descartadas depois do aquecimento, as que mudam a carga medida.
 func (s Summary) SteadyDropped() int { return max(0, s.DroppedIterations-s.DroppedInWarmup) }
+
+func (t *Totals) has(metric string) bool { _, ok := t.by[metric]; return ok }
 
 func (t *Totals) at(metric string, i int) float64 {
 	if v := t.by[metric]; i >= 0 && i < len(v) {
@@ -133,17 +165,25 @@ func (t *Totals) Summary(sc scenario.Scenario) Summary {
 		out.TargetRate = p.Rate
 	}
 	reqs := t.at("http_reqs", 0)
-	out.Overall = t.segment("http_req_duration", reqs, reqs*t.at("http_req_failed", 0), t.ElapsedSeconds)
+	failedRate := "http_req_failed"
+	if t.has(metricReqFailed) {
+		failedRate = metricReqFailed // conta também as conferências reprovadas
+	}
+	out.Overall = t.segment("http_req_duration", reqs, reqs*t.at(failedRate, 0), t.ElapsedSeconds)
 
 	steadySeconds := math.Max(0, t.ElapsedSeconds-float64(p.WarmupSeconds))
 	out.Steady = t.segment(metricSteadyDuration, t.at(metricSteadyReqs, 0), t.at(metricSteadyErrs, 0), steadySeconds)
-	for i, e := range sc.Endpoints {
+	reqList := sc.Requests()
+	for i, e := range reqList {
 		if i >= MaxMeasuredEndpoints {
-			out.UnmeasuredEndpoints = len(sc.Endpoints) - MaxMeasuredEndpoints
+			out.UnmeasuredEndpoints = len(reqList) - MaxMeasuredEndpoints
 			break
 		}
 		seg := t.segment(endpointMetric(i, "duration"), t.at(endpointMetric(i, "reqs"), 0), t.at(endpointMetric(i, "errs"), 0), steadySeconds)
-		out.Endpoints = append(out.Endpoints, EndpointSummary{Method: e.Method, Path: e.Path, Segment: seg})
+		out.Endpoints = append(out.Endpoints, EndpointSummary{Method: e.Method, Path: e.Path, Journey: e.Journey, Step: e.Step, Segment: seg})
+	}
+	if sc.UsesJourneys() {
+		out.Checks = t.checks(sc, out.Endpoints)
 	}
 
 	out.DroppedIterations = int(math.Round(t.at(metricDropped, 0)))
@@ -167,6 +207,37 @@ func (t *Totals) Summary(sc scenario.Scenario) Summary {
 		out.Warnings = append(out.Warnings, "nenhuma requisição na janela estável (a execução terminou antes do fim do aquecimento).")
 	}
 	return out
+}
+
+// checks monta o resumo das conferências da janela estável.
+func (t *Totals) checks(sc scenario.Scenario, eps []EndpointSummary) *ChecksSummary {
+	c := &ChecksSummary{Total: int(math.Round(t.at(metricSteadyChecks, 0))), Failed: int(math.Round(t.at(metricSteadyChecksFail, 0)))}
+	c.PassPct = 100
+	if c.Total > 0 {
+		c.PassPct = round2(float64(c.Total-c.Failed) / float64(c.Total) * 100)
+	}
+	reqs := sc.Requests()
+	for i, a := range sc.Assertions() {
+		if i >= MaxMeasuredAssertions {
+			c.Unmeasured = len(sc.Assertions()) - MaxMeasuredAssertions
+			break
+		}
+		failed := int(math.Round(t.at(assertionMetric(i), 0)))
+		if failed == 0 {
+			continue
+		}
+		r := AssertionResult{Request: a.Request, Journey: reqs[a.Request].Journey, Step: reqs[a.Request].Step, Name: a.Name,
+			Rule: a.Assertion.Describe(), Failed: failed}
+		if a.Request < len(eps) {
+			r.Requests = eps[a.Request].Requests
+			if r.Requests > 0 {
+				r.FailPct = round2(float64(failed) / float64(r.Requests) * 100)
+			}
+		}
+		c.Failing = append(c.Failing, r)
+	}
+	sort.SliceStable(c.Failing, func(i, j int) bool { return c.Failing[i].Failed > c.Failing[j].Failed })
+	return c
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }

@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { api, grafanaExploreUrl, Fault, FaultEvent, FaultResult, FaultState, Grade, LiveEvent, profilePeak, Run, RunDetail, RunStatus, Segment, targetName, targetPlatform, Verdict, Window } from '../api';
+import { api, ChecksSummary, grafanaExploreUrl, Fault, FaultEvent, FaultResult, FaultState, Grade, LiveEvent, profilePeak, Run, RunDetail, RunStatus, Segment, targetName, targetPlatform, Verdict, Window } from '../api';
 import AIPanel from '../components/AIPanel';
 import { faultMeta, faultSummary } from '../faults';
 import { modeLabel, profileLabel } from './ScenarioEditor';
@@ -333,6 +333,8 @@ function Summary({ windows }: { windows: Window[] }) {
       cpuMax: Math.max(0, ...windows.map((w) => w.cpu)),
       memMax: Math.max(0, ...windows.map((w) => w.memMb)),
       stalled: windows.filter((w) => w.stalled).length,
+      checks: windows.reduce((a, w) => a + (w.checks ?? 0), 0),
+      checksFailed: windows.reduce((a, w) => a + (w.checksFailed ?? 0), 0),
     };
   }, [windows]);
   const series = (f: (w: Window) => number | null) => windows.map((w) => f(w));
@@ -341,6 +343,15 @@ function Summary({ windows }: { windows: Window[] }) {
       <Tile label="Requisições" value={n(s.reqs)} hint={`${n(s.rps, 1)} por segundo em média`} spark={series((w) => w.rps)} />
       <Tile label="p95 típico" value={`${n(s.p95, 1)} ms`} hint={`pior janela: ${n(s.p95max, 1)} ms`} spark={series((w) => w.p95)} />
       <Tile label="Taxa de erro" value={`${n(s.errRate * 100, 2)}%`} bad={s.errRate > 0.01} spark={series((w) => w.errorRate)} />
+      {s.checks > 0 && (
+        <Tile
+          label="Conferências aprovadas"
+          value={`${n(Math.floor(((s.checks - s.checksFailed) / s.checks) * 10000) / 100, 2)}%`}
+          hint={`${n(s.checksFailed)} reprovadas de ${n(s.checks)}`}
+          bad={s.checksFailed > 0}
+          spark={series((w) => (w.checks ? (w.checksFailed ?? 0) / w.checks : null))}
+        />
+      )}
       {s.stalled > 0 && <Tile label="Sem resposta" value={`${s.stalled} s`} hint="usuários ativos e nada respondeu" bad />}
       <Tile label="CPU do alvo (pico)" value={`${n(s.cpuMax, 1)}%`} hint="100% = 1 núcleo" spark={series((w) => w.cpu)} />
       <Tile label="Memória do alvo (pico)" value={`${n(s.memMax, 1)} MB`} spark={series((w) => w.memMb)} />
@@ -832,6 +843,54 @@ function Charts({ windows, bands, chaosOnly, duration, k8s }: { windows: Window[
 
 // Medição da execução: qual versão rodou e os números da execução inteira, da janela estável
 // e de cada endpoint (percentis do k6 sobre todas as requisições, não por segundo).
+// Conferências das jornadas na janela estável: quanto passou e o que mais reprovou.
+function ChecksTable({ c }: { c: ChecksSummary }) {
+  return (
+    <div style={{ padding: '8px 20px 16px' }}>
+      <h3 style={{ margin: '8px 0' }}>Conferências da resposta</h3>
+      <p className="small" style={{ margin: '0 0 8px' }}>
+        {c.total === 0 ? (
+          'Nenhuma conferência avaliada na janela estável.'
+        ) : (
+          <>
+            <strong>{n(Math.floor(c.passPct * 100) / 100, 2)}% aprovadas</strong> ({n(c.failed)} reprovadas de {n(c.total)}). Uma conferência reprovada conta como
+            erro mesmo com status 2xx; uma extração que falha (campo que não veio) interrompe a jornada.
+          </>
+        )}
+      </p>
+      {c.failing && c.failing.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Passo</th>
+              <th>Conferência</th>
+              <th style={{ textAlign: 'right' }}>Reprovou</th>
+              <th style={{ textAlign: 'right' }}>% das vezes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {c.failing.map((f, i) => (
+              <tr key={i}>
+                <td>
+                  <span className="muted small">{f.journey} › </span>
+                  {f.step}
+                </td>
+                <td>
+                  {f.name}
+                  <div className="mono muted small">{f.rule}</div>
+                </td>
+                <td style={{ textAlign: 'right' }}>{n(f.failed)}</td>
+                <td style={{ textAlign: 'right' }}>{n(f.failPct, 2)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(c.unmeasured ?? 0) > 0 && <p className="muted small">Mais {c.unmeasured} conferência(s) entram só nos totais (limite de 150 com contagem própria).</p>}
+    </div>
+  );
+}
+
 function Measurement({ run }: { run: RunDetail }) {
   const s = run.summary;
   const versions = run.versions ?? [];
@@ -901,9 +960,19 @@ function Measurement({ run }: { run: RunDetail }) {
             {row(s.warmupSeconds > 0 ? `Janela estável (depois de ${s.warmupSeconds} s)` : 'Janela estável (sem aquecimento)', s.steady, 'steady')}
             {s.endpoints.map((e, i) =>
               row(
-                <span className="mono">
-                  {e.method} {e.path}
-                </span>,
+                e.journey ? (
+                  <span>
+                    <span className="muted small">{e.journey} › </span>
+                    {e.step}
+                    <div className="mono muted small">
+                      {e.method} {e.path}
+                    </div>
+                  </span>
+                ) : (
+                  <span className="mono">
+                    {e.method} {e.path}
+                  </span>
+                ),
                 e,
                 `ep${i}`,
               ),
@@ -913,9 +982,10 @@ function Measurement({ run }: { run: RunDetail }) {
       )}
       {s && (s.unmeasuredEndpoints ?? 0) > 0 && (
         <p className="muted small" style={{ padding: '8px 20px' }}>
-          Mais {s.unmeasuredEndpoints} endpoint(s) entram só nos totais (o limite é de 20 com números próprios).
+          Mais {s.unmeasuredEndpoints} endpoint(s) ou passo(s) entram só nos totais (o limite é de 60 com números próprios).
         </p>
       )}
+      {s?.checks && <ChecksTable c={s.checks} />}
     </div>
   );
 }

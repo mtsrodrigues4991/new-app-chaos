@@ -12,6 +12,7 @@ import {
   openModel,
   Outcome,
   Scenario,
+  scenarioRequests,
   Target,
   targetName,
   targetPlatform,
@@ -61,7 +62,7 @@ function OutcomeChip({ outcome }: { outcome: Outcome }) {
 
 function metricName(e: Experiment): string {
   const ep = e.metric.endpoint;
-  const where = ep === undefined || ep === null ? '' : ` de ${e.scenario.endpoints[ep]?.method} ${e.scenario.endpoints[ep]?.path}`;
+  const where = ep === undefined || ep === null ? '' : ` de ${scenarioRequests(e.scenario)[ep]?.label ?? `#${ep}`}`;
   return metricLabel[e.metric.name] + where;
 }
 
@@ -313,11 +314,13 @@ export function NewExperiment() {
               Endpoint
               <select value={endpoint} onChange={(e) => setEndpoint(e.target.value)}>
                 <option value="">Todos juntos</option>
-                {sc.endpoints.slice(0, 20).map((ep, i) => (
-                  <option key={i} value={i}>
-                    {ep.method} {ep.path}
-                  </option>
-                ))}
+                {scenarioRequests(sc)
+                  .slice(0, 60)
+                  .map((ep, i) => (
+                    <option key={i} value={i}>
+                      {ep.label}
+                    </option>
+                  ))}
               </select>
             </label>
           )}

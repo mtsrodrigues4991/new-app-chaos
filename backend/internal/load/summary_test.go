@@ -154,3 +154,35 @@ func TestNoCumulativeNoTotals(t *testing.T) {
 		t.Fatal("esperava erro quando o número de métricas do acumulado não bate")
 	}
 }
+
+// O resumo com jornadas traz os passos (com jornada e nome) e as conferências que reprovaram.
+func TestSummaryJourneyChecks(t *testing.T) {
+	sc := scenario.Scenario{
+		Journeys: []scenario.Journey{{Name: "j", Weight: 1, Steps: []scenario.Step{
+			{Name: "cria", Method: "POST", Path: "/k", Asserts: []scenario.Assertion{{Name: "200", Source: scenario.AssertStatus, Op: scenario.OpEquals, Value: "200"},
+				{Name: "uuid", Source: scenario.AssertJSON, Path: "id", Op: scenario.OpMatches, Value: "^[0-9a-f-]{36}$"}}},
+			{Name: "lê", Method: "GET", Path: "/k/{{id}}", Asserts: []scenario.Assertion{{Name: "valor", Source: scenario.AssertJSON, Path: "v", Op: scenario.OpEquals, Value: "x"}}},
+		}}},
+		Profile: scenario.Profile{Type: scenario.ProfilePlateau, VUs: 50, Rate: 100, DurationSeconds: 30, WarmupSeconds: 10},
+	}
+	tot := &Totals{trend: []string{"avg", "max", "med", "min", "p(90)", "p(95)", "p(99)"}, ElapsedSeconds: 30, by: map[string][]float64{
+		"http_reqs": {4000}, "http_req_failed": {0}, "req_failed": {0.05}, "http_req_duration": {5, 90, 2, 1, 9, 20, 80},
+		"steady_reqs": {2000}, "steady_errs": {100}, "steady_duration": {5, 90, 2, 1, 9, 20, 80},
+		"ep_0_reqs": {1000}, "ep_0_errs": {20}, "ep_1_reqs": {1000}, "ep_1_errs": {80},
+		"steady_chk_total": {3000}, "steady_chk_fail": {100}, "ck_1_fail": {20}, "ck_2_fail": {80},
+	}}
+	s := tot.Summary(sc)
+	if s.Overall.ErrorRatePct != 5 {
+		t.Fatalf("a taxa de erro geral deve vir de req_failed (com as conferências): %+v", s.Overall)
+	}
+	if len(s.Endpoints) != 2 || s.Endpoints[1].Journey != "j" || s.Endpoints[1].Step != "lê" || s.Endpoints[1].ErrorRatePct != 8 {
+		t.Fatalf("passos: %+v", s.Endpoints)
+	}
+	c := s.Checks
+	if c == nil || c.Total != 3000 || c.Failed != 100 || c.PassPct != 96.67 || len(c.Failing) != 2 {
+		t.Fatalf("conferências: %+v", c)
+	}
+	if f := c.Failing[0]; f.Name != "valor" || f.Step != "lê" || f.Failed != 80 || f.FailPct != 8 || f.Rule != "json v igual a x" {
+		t.Fatalf("a que mais reprovou vem primeiro: %+v", f)
+	}
+}

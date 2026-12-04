@@ -51,3 +51,33 @@ func TestScriptOpenModel(t *testing.T) {
 		`{"duration":"48s","target":200}`, `const WARMUP_MS = 15000;`,
 		`new Trend('steady_duration', true)`, `new Trend('ep_' + i + '_duration', true)`, `exec.instance.currentTestRunDuration >= WARMUP_MS`)
 }
+
+// Com jornadas, o script carrega as jornadas (com índices das requisições e conferências), lê o
+// corpo só nos passos que conferem ou guardam algo do JSON e cria as métricas de conferências.
+func TestScriptJourneys(t *testing.T) {
+	sc := scenario.Scenario{
+		Target: scenario.Target{Container: "pix", BaseURL: "http://pix:8080"},
+		Journeys: []scenario.Journey{
+			{Name: "cadastro", Weight: 2, Steps: []scenario.Step{
+				{Name: "cria", Method: "post", Path: "/k", Body: `{"v":"{{celular|mascara}}"}`, Set: []scenario.VarDef{{Name: "celular", Value: "{{$celular}}"}},
+					Extract: []scenario.Extract{{Name: "id", From: scenario.FromJSON, Path: "id"}},
+					Asserts: []scenario.Assertion{{Name: "ok", Source: scenario.AssertStatus, Op: scenario.OpEquals, Value: "200"}}},
+				{Name: "lê", Method: "GET", Path: "/k/{{id}}"},
+			}},
+			{Name: "erro", Weight: 1, Steps: []scenario.Step{
+				{Name: "sem filtro", Method: "GET", Path: "/k", Asserts: []scenario.Assertion{{Name: "422", Source: scenario.AssertStatus, Op: scenario.OpEquals, Value: "422"},
+					{Name: "msg", Source: scenario.AssertJSON, Path: "mensagem", Op: scenario.OpContains, Value: "filtro"}}},
+			}},
+		},
+		Profile: scenario.Profile{Type: scenario.ProfileRamp, VUs: 10, DurationSeconds: 30},
+	}
+	js := script(t, sc)
+	wantAll(t, js, `const JOURNEYS = [{"name":"cadastro","weight":2,"steps":[{"name":"cria","path":"/k"`,
+		`"method":"POST","idx":0,"needBody":true,"hasStatus":true`, `{"name":"lê","path":"/k/{{id}}","method":"GET","idx":1,"needBody":false,"hasStatus":false`,
+		`{"name":"msg","source":"json","path":"mensagem","op":"contains","value":"filtro","idx":2}`,
+		`const EP = measured(3, 60);`, `const ASSERTED = Math.min(3, 150);`, `new Counter('steady_chk_fail')`, `new Rate('req_failed')`,
+		`responseType: st.needBody ? 'text' : 'none'`, `% 11`)
+	if strings.Contains(js, "ENDPOINTS") || strings.Contains(js, "%!") {
+		t.Fatalf("script com resto do modo endpoints ou erro de formatação:\n%s", js)
+	}
+}

@@ -101,3 +101,26 @@ func TestNoRecoveryBeforeEnd(t *testing.T) {
 		t.Fatalf("não deveria ter recuperado: %+v", v.Faults[0])
 	}
 }
+
+// Conferências reprovadas tiram o segundo do SLO (mesmo rápido e sem erro HTTP) e ganham um
+// item próprio na lista de SLOs.
+func TestChecksSLO(t *testing.T) {
+	sc := scenario.Scenario{Mode: scenario.ModeLoad, SLO: &scenario.SLO{P95Ms: 500, ErrorRatePct: 50, ChecksPassPct: 99}}
+	var ws []load.Window
+	for i := int64(0); i < 20; i++ {
+		w := win(i, 100, 0)
+		w.Checks = 300
+		if i >= 10 {
+			w.ChecksFailed = 30 // 90% aprovadas
+		}
+		ws = append(ws, w)
+	}
+	v := Evaluate(sc, ws, nil)
+	if v.Overall.InSLO != 10 || v.Score != 50 {
+		t.Fatalf("metade dos segundos com 10%% de conferências reprovadas: %+v", v.Overall)
+	}
+	last := v.Checks[len(v.Checks)-1]
+	if last.Name != "conferências aprovadas" || last.Pass || last.Actual != "95% (300 de 6000 reprovadas)" {
+		t.Fatalf("SLO de conferências: %+v", last)
+	}
+}

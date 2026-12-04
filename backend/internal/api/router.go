@@ -80,6 +80,7 @@ func (s *Server) Router() http.Handler {
 	r.Delete("/api/scenarios/{id}", s.deleteScenario)
 	r.Post("/api/scenarios/{id}/runs", s.startRun)
 	r.Put("/api/scenarios/{id}/reference", s.setReference)
+	r.Post("/api/import/postman", s.importPostman)
 
 	r.Get("/api/runs", s.listRuns)
 	r.Get("/api/runs/{id}", s.getRun)

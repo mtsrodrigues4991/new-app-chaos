@@ -56,6 +56,43 @@ export type Endpoint = {
   weight: number;
 };
 
+// --- jornadas: passos em sequência, com variáveis, coringas e conferências da resposta ---
+
+export type VarDef = { name: string; value: string };
+export type ExtractSource = 'json' | 'header';
+export type Extract = { name: string; from: ExtractSource; path: string };
+export type AssertSource = 'status' | 'json' | 'body' | 'header';
+export type AssertOp = 'equals' | 'contains' | 'matches' | 'not_empty' | 'empty' | 'exists';
+export type Assertion = { name: string; source: AssertSource; path?: string; op: AssertOp; value?: string };
+
+export type Step = {
+  name: string;
+  method: string;
+  path: string;
+  body?: string;
+  headers?: Record<string, string>;
+  once?: boolean; // só na primeira iteração de cada usuário virtual (ex.: login)
+  set?: VarDef[];
+  extract?: Extract[];
+  asserts?: Assertion[];
+};
+
+export type Journey = { name: string; weight: number; steps: Step[] };
+
+export type PostmanImport = {
+  name: string;
+  journeys: Journey[];
+  warnings: string[];
+  stats: { requests: number; journeys: number; steps: number; assertions: number; extracts: number; variables: number };
+};
+
+// Requisições com números próprios, na ordem do resumo: os endpoints, ou os passos das jornadas.
+export function scenarioRequests(sc: Pick<Scenario, 'endpoints' | 'journeys'>): { method: string; path: string; label: string }[] {
+  if (sc.journeys?.length)
+    return sc.journeys.flatMap((j) => j.steps.map((st) => ({ method: st.method.toUpperCase(), path: st.path, label: `${j.name} › ${st.name}` })));
+  return (sc.endpoints ?? []).map((e) => ({ method: e.method.toUpperCase(), path: e.path, label: `${e.method.toUpperCase()} ${e.path}` }));
+}
+
 export type ProfileType = 'ramp' | 'plateau' | 'spike';
 
 // Com rate > 0 a carga é por taxa de chegada (modelo aberto): o perfil é em requisições por
@@ -106,6 +143,7 @@ export type Scenario = {
   target: Target;
   mode: Mode;
   endpoints: Endpoint[];
+  journeys?: Journey[]; // quando há, substituem os endpoints
   profile: Profile;
   faults?: Fault[];
   probePath?: string;
@@ -130,9 +168,10 @@ export type CodeRepo = {
   buildBranch?: string;
 };
 
-export type SLO = { p95Ms: number; errorRatePct: number; availabilityPct: number };
+// checksPassPct: mínimo de conferências aprovadas das jornadas, em % (0 = sem esse SLO).
+export type SLO = { p95Ms: number; errorRatePct: number; availabilityPct: number; checksPassPct?: number };
 
-export const defaultSLO: SLO = { p95Ms: 500, errorRatePct: 1, availabilityPct: 99 };
+export const defaultSLO: SLO = { p95Ms: 500, errorRatePct: 1, availabilityPct: 99, checksPassPct: 99 };
 
 export type RunStatus = 'pending' | 'running' | 'completed' | 'aborted' | 'failed';
 
@@ -157,6 +196,9 @@ export type Window = {
   probe?: Probe;
   // Kubernetes: pods do Deployment prontos e existentes.
   pods?: { ready: number; total: number };
+  // Conferências das jornadas avaliadas e reprovadas no segundo.
+  checks?: number;
+  checksFailed?: number;
 };
 
 export type Probe = { ms: number; status: number; ok: boolean; error?: string };
@@ -305,7 +347,10 @@ export type Segment = {
   p99Ms: number;
   maxMs: number;
 };
-export type EndpointSummary = Segment & { method: string; path: string };
+export type EndpointSummary = Segment & { method: string; path: string; journey?: string; step?: string };
+
+export type AssertionResult = { request: number; journey: string; step: string; name: string; rule: string; failed: number; requests: number; failPct: number };
+export type ChecksSummary = { total: number; failed: number; passPct: number; failing?: AssertionResult[]; unmeasured?: number };
 
 // Resumo da execução inteira: overall inclui o aquecimento; steady e endpoints, não.
 export type Summary = {
@@ -316,6 +361,7 @@ export type Summary = {
   steady: Segment;
   endpoints: EndpointSummary[];
   unmeasuredEndpoints?: number;
+  checks?: ChecksSummary; // conferências das jornadas (janela estável)
   droppedIterations?: number;
   warnings?: string[]; // por que a execução não serve para comparação
 };
@@ -518,6 +564,7 @@ export const api = {
   createScenario: (s: Omit<Scenario, 'id'>) => call<Scenario>('POST', '/api/scenarios', s),
   updateScenario: (s: Scenario) => call<Scenario>('PUT', `/api/scenarios/${s.id}`, s),
   deleteScenario: (id: string) => call<void>('DELETE', `/api/scenarios/${id}`),
+  importPostman: (collection: unknown) => call<PostmanImport>('POST', '/api/import/postman', collection),
   startRun: (scenarioId: string) => call<Run>('POST', `/api/scenarios/${scenarioId}/runs`),
   runs: (scenarioId?: string) => call<Run[]>('GET', `/api/runs${scenarioId ? `?scenarioId=${scenarioId}` : ''}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${id}`),

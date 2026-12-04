@@ -425,3 +425,33 @@ body.print-mode .tab-panel[hidden] { display: flex; }
 .editor .actions { margin-top: 16px; }
 .who { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; padding: 0 8px; }
 .who button { padding: 4px 8px; }
+
+/* Jornadas (editor de passos) */
+.journeys .journey { border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 10px; background: var(--surface-1); }
+.journeys .journey.open { border-color: var(--axis); }
+.journey-head { display: flex; align-items: center; gap: 12px; padding: 8px 12px; flex-wrap: wrap; }
+.journey-head .journey-name { flex: 1; min-width: 220px; font-weight: 600; }
+.journey-head label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.journey-head input.narrow { width: 72px; }
+.journey-toggle { width: 20px; }
+.steps { list-style: none; margin: 0; padding: 0 12px 12px; counter-reset: step; }
+.steps > li { border-top: 1px solid var(--border); padding: 6px 0; }
+.steps > li:not(.step-add)::before { counter-increment: step; content: counter(step) '.'; color: var(--muted); font-size: 12px; margin-right: 8px; float: left; padding-top: 3px; }
+.step-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; cursor: pointer; }
+.step-method { font-size: 12px; font-weight: 700; color: var(--accent); min-width: 52px; }
+.step-path { font-size: 13px; overflow-wrap: anywhere; }
+.step-name { font-weight: 500; }
+.step-tools { margin-left: auto; display: flex; gap: 6px; }
+.step-form { margin: 8px 0 4px 20px; padding: 4px 0 8px 14px; border-left: 3px solid var(--accent-soft); }
+.step-form h4 { margin: 14px 0 6px; font-size: 13px; }
+.step-form textarea { width: 100%; font-size: 13px; }
+.pairs { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pair { display: flex; gap: 8px; align-items: center; width: 100%; flex-wrap: wrap; }
+.pair input { min-width: 120px; }
+.pair .grow { flex: 1; min-width: 180px; }
+.pair.assert { flex-wrap: nowrap; }
+.pair.assert input, .pair.assert select { min-width: 0; }
+.pair.assert .assert-name { width: 170px; flex: none; }
+.pair.assert input.mono:not(.grow) { width: 160px; flex: none; }
+.pair.assert .grow { min-width: 120px; }
+.journeys ul.warnings, .journeys ul.wildcards { margin: 4px 0 6px; padding-left: 18px; }

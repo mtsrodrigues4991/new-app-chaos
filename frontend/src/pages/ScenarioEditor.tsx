@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, Container, defaultSLO, DeploymentInfo, Endpoint, Fault, FaultType, Health, Mode, Platform, ProfileType, Scenario, SLO, openModel, profilePeak, profileStages, targetPlatform } from '../api';
+import JourneyEditor, { newJourney } from '../components/JourneyEditor';
 import Timeline, { freeSlot } from '../components/Timeline';
 import { faultMeta, faultTypes, newFaultId } from '../faults';
 import { go, query } from '../router';
@@ -49,6 +50,7 @@ export function scenarioSummary(s: Scenario): string {
   const mode = s.mode || 'load';
   const parts: string[] = [modeLabel[mode]];
   if (mode !== 'chaos') parts.push(`${profileLabel[s.profile.type]}, ${profilePeak(s.profile)}`);
+  if (mode !== 'chaos' && s.journeys?.length) parts.push(`${s.journeys.length} jornada${s.journeys.length === 1 ? '' : 's'}`);
   const n = s.faults?.length ?? 0;
   if (mode !== 'load') parts.push(`${n} falha${n === 1 ? '' : 's'}`);
   parts.push(`${s.profile.durationSeconds} s`);
@@ -125,6 +127,7 @@ export default function ScenarioEditor({ id }: { id?: string }) {
   }, [id]);
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const useJourneys = draft.journeys !== undefined;
   const setEndpoint = (i: number, patch: Partial<Endpoint>) =>
     set({ endpoints: draft.endpoints.map((e, j) => (j === i ? { ...e, ...patch } : e)) });
 
@@ -186,6 +189,10 @@ export default function ScenarioEditor({ id }: { id?: string }) {
   };
 
   const save = async (andRun: boolean) => {
+    if (useJourneys && !draft.journeys?.length) {
+      setError('adicione pelo menos uma jornada, ou volte para a lista de endpoints');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -341,68 +348,86 @@ export default function ScenarioEditor({ id }: { id?: string }) {
 
       {draft.mode !== 'chaos' && (
       <fieldset>
-        <legend>Endpoints</legend>
-        <table className="endpoints">
-          <thead>
-            <tr>
-              <th>Método</th>
-              <th>Caminho</th>
-              <th>Corpo (JSON, opcional)</th>
-              <th title="Proporção de requisições entre os endpoints">Peso</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {draft.endpoints.map((e, i) => (
-              <tr key={i}>
-                <td>
-                  <select value={e.method} onChange={(ev) => setEndpoint(i, { method: ev.target.value })}>
-                    {methods.map((m) => (
-                      <option key={m}>{m}</option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <input value={e.path} onChange={(ev) => setEndpoint(i, { path: ev.target.value })} placeholder="/items" />
-                </td>
-                <td>
-                  <input
-                    value={e.body ?? ''}
-                    disabled={e.method === 'GET'}
-                    onChange={(ev) =>
-                      setEndpoint(i, {
-                        body: ev.target.value,
-                        headers: ev.target.value ? { 'Content-Type': 'application/json' } : undefined,
-                      })
-                    }
-                    placeholder={e.method === 'GET' ? '—' : '{"nome": "x"}'}
-                  />
-                </td>
-                <td>
-                  <input
-                    type="number"
-                    min={1}
-                    className="narrow"
-                    value={e.weight}
-                    onChange={(ev) => setEndpoint(i, { weight: Math.max(1, Number(ev.target.value)) })}
-                  />
-                </td>
-                <td>
-                  <button
-                    className="link danger"
-                    disabled={draft.endpoints.length === 1}
-                    onClick={() => set({ endpoints: draft.endpoints.filter((_, j) => j !== i) })}
-                  >
-                    Remover
-                  </button>
-                </td>
+        <legend>Tráfego</legend>
+        <div className="profile-types" style={{ marginBottom: 12 }}>
+          <label className={`choice${useJourneys ? '' : ' selected'}`}>
+            <input type="radio" checked={!useJourneys} onChange={() => set({ journeys: undefined })} />
+            <strong>Lista de endpoints</strong>
+            <span className="muted">Cada requisição sorteia um endpoint pelo peso. Sucesso = status 2xx ou 3xx.</span>
+          </label>
+          <label className={`choice${useJourneys ? ' selected' : ''}`}>
+            <input type="radio" checked={useJourneys} onChange={() => set({ journeys: draft.journeys?.length ? draft.journeys : [newJourney(1)] })} />
+            <strong>Jornadas</strong>
+            <span className="muted">Passos em sequência, com dados gerados, valores guardados da resposta e conferências. Importa collection do Postman.</span>
+          </label>
+        </div>
+        {useJourneys ? (
+          <JourneyEditor journeys={draft.journeys ?? []} onChange={(journeys) => set({ journeys })} />
+        ) : (
+        <>
+          <table className="endpoints">
+            <thead>
+              <tr>
+                <th>Método</th>
+                <th>Caminho</th>
+                <th>Corpo (JSON, opcional)</th>
+                <th title="Proporção de requisições entre os endpoints">Peso</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <button onClick={() => set({ endpoints: [...draft.endpoints, { method: 'GET', path: '/', weight: 1 }] })}>
-          Adicionar endpoint
-        </button>
+            </thead>
+            <tbody>
+              {draft.endpoints.map((e, i) => (
+                <tr key={i}>
+                  <td>
+                    <select value={e.method} onChange={(ev) => setEndpoint(i, { method: ev.target.value })}>
+                      {methods.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <input value={e.path} onChange={(ev) => setEndpoint(i, { path: ev.target.value })} placeholder="/items" />
+                  </td>
+                  <td>
+                    <input
+                      value={e.body ?? ''}
+                      disabled={e.method === 'GET'}
+                      onChange={(ev) =>
+                        setEndpoint(i, {
+                          body: ev.target.value,
+                          headers: ev.target.value ? { 'Content-Type': 'application/json' } : undefined,
+                        })
+                      }
+                      placeholder={e.method === 'GET' ? '—' : '{"nome": "x"}'}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      min={1}
+                      className="narrow"
+                      value={e.weight}
+                      onChange={(ev) => setEndpoint(i, { weight: Math.max(1, Number(ev.target.value)) })}
+                    />
+                  </td>
+                  <td>
+                    <button
+                      className="link danger"
+                      disabled={draft.endpoints.length === 1}
+                      onClick={() => set({ endpoints: draft.endpoints.filter((_, j) => j !== i) })}
+                    >
+                      Remover
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button onClick={() => set({ endpoints: [...draft.endpoints, { method: 'GET', path: '/', weight: 1 }] })}>
+            Adicionar endpoint
+          </button>
+        </>
+        )}
       </fieldset>
       )}
 
@@ -437,8 +462,8 @@ export default function ScenarioEditor({ id }: { id?: string }) {
         </div>
         <div className="row">
           {open && (
-            <label>
-              Requisições por segundo (pico)
+            <label title={useJourneys ? 'Com jornadas, cada chegada é uma jornada inteira (vários passos)' : undefined}>
+              {useJourneys ? 'Jornadas por segundo (pico)' : 'Requisições por segundo (pico)'}
               <input
                 type="number"
                 min={1}
@@ -664,6 +689,19 @@ function SLOFields({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => v
           <label>
             Taxa de erro até (%)
             <input type="number" min={0} max={100} step={0.1} value={slo.errorRatePct} onChange={(e) => setSLO({ errorRatePct: Number(e.target.value) })} />
+          </label>
+        )}
+        {!chaosOnly && draft.journeys !== undefined && (
+          <label title="Mínimo de conferências das jornadas aprovadas em cada segundo e na execução inteira (0 = sem esse critério)">
+            Conferências aprovadas (%)
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={0.1}
+              value={slo.checksPassPct ?? 99}
+              onChange={(e) => setSLO({ checksPassPct: Number(e.target.value) })}
+            />
           </label>
         )}
         {chaosOnly && (

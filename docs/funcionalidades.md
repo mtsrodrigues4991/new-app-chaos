@@ -8,7 +8,7 @@ Lista os containers Docker rodando (nome, imagem, portas, rede) e cria um cenár
 
 ## Cenários
 
-Editor por formulário com alvo, URL base, endpoints (método, caminho, corpo, peso) e perfil de carga pronto (rampa, patamar ou pico) com prévia. Salvos em SQLite.
+Editor por formulário com alvo, URL base, endpoints (método, caminho, corpo, peso) ou jornadas (ver abaixo) e perfil de carga pronto (rampa, patamar ou pico) com prévia. Salvos em SQLite.
 
 O perfil tem dois modelos de carga:
 
@@ -16,6 +16,23 @@ O perfil tem dois modelos de carga:
 - **Taxa de chegada:** requisições por segundo fixas (executor `ramping-arrival-rate` do k6), responda a API rápido ou devagar. É o modelo para comparar antes e depois. Pede também os **VUs pré-alocados**, o teto de requisições simultâneas: taxa × tempo de resposta esperado em segundos, com folga. Se faltar VU, o k6 descarta requisições e a execução avisa que não serve para comparação.
 
 O **aquecimento** (segundos, opcional) tira das medições da janela estável as requisições iniciadas no começo do teste, quando JIT, pools e caches ainda estão enchendo.
+
+### Jornadas (tráfego realista)
+
+Em vez da lista de endpoints, o cenário pode usar **jornadas**: receitas que o usuário virtual segue passo a passo. A cada iteração, ele sorteia uma jornada pelo peso (ex.: 70% consulta, 20% cadastro, 10% ciclo completo) e executa os passos em ordem, com dados próprios. Cada passo tem quatro partes:
+
+1. **Antes de enviar, defina:** variáveis com coringas, como `celular = {{$celular}}`.
+2. **O que enviar:** método, caminho, corpo e cabeçalhos, com coringas (`/api/v1/pix-keys/{{id}}`).
+3. **Guardar da resposta:** um campo do JSON (`id`, `dados.itens[0].id`) ou um cabeçalho (`Location`) vira variável para os passos seguintes. Se o valor não vier, a jornada para ali e isso conta como conferência reprovada.
+4. **Conferir:** status (`200`, `200,201` ou `2xx`), campo do JSON, corpo ou cabeçalho, com "igual a", "contém", "casa a expressão", "não está vazio", "está vazio" ou "existe". `[*]` confere todos os itens de uma lista (`[*].tipoChave igual a cnpj`). Com uma conferência de status, ela substitui o critério padrão: um passo que espera 422 passa com 422.
+
+Coringas: `{{variavel}}`; geradores novos a cada uso `{{$celular}}`, `{{$cpf}}`, `{{$cnpj}}` (com dígitos verificadores válidos), `{{$email}}`, `{{$uuid}}`, `{{$sufixo}}`, `{{$digits:8}}`, `{{$randomInt}}`, `{{$timestamp}}`, `{{$vu}}`, `{{$iter}}`; filtros `{{cnpj|mascara}}` (CPF, CNPJ e celular com pontuação), `|maiusculo`, `|minusculo`, `|url`. Um passo marcado "só na primeira iteração" (ex.: login) roda uma vez por usuário virtual, e o que ele guarda vale para as iterações seguintes.
+
+**Conferência reprovada conta como erro**, mesmo com status 200: entra na taxa de erro, no erro por passo e no veredito. Há um SLO próprio, **conferências aprovadas** (padrão 99%), avaliado a cada segundo e na execução inteira. A tela da execução mostra a taxa de aprovação e a lista das conferências que reprovaram (passo, regra e % das vezes), e a IA recebe o mesmo.
+
+Com taxa de chegada, cada chegada é uma **jornada inteira**: a taxa é de jornadas por segundo, e os VUs pré-alocados precisam cobrir a duração de uma jornada. Os passos ganham números próprios como os endpoints (até 60) e servem de métrica nos experimentos A/B.
+
+**Importar collection do Postman** (v2.0/v2.1): cada pasta de primeiro nível vira uma jornada, e os passos de outras pastas de que ela depende (ex.: o POST que cria o `id` usado na consulta) entram no começo dela, para cada jornada rodar sozinha. O importador não executa os scripts: ele reconhece os padrões comuns. `pm.collectionVariables.set('celular', ...)` na pré-requisição vira gerador pelo nome e pela expressão (`celularMascarado` vira `{{celular|mascara}}`); `pm.response.to.have.status(N)` e `pm.expect(<campo do JSON>).to.eql/include/match/...` viram conferências; `pm.collectionVariables.set('id', pm.response.json().id)` vira "guardar da resposta"; autenticação Bearer e API key no cabeçalho viram cabeçalho, e um login que guarda um token roda só na primeira iteração. O que não dá para traduzir (template literal, conferência dentro de `if`, tempo de resposta) aparece como aviso. Na collection do itau-case-pix, 34 requisições viram 6 jornadas com 75 conferências e 3 avisos.
 
 ## Execução
 
