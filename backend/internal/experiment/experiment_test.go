@@ -395,3 +395,33 @@ func TestGeneratorSaturatedByBothStaysInconclusive(t *testing.T) {
 		t.Fatalf("os dois saturam: inconclusivo. %+v", e.Result)
 	}
 }
+
+// Caso real da Etapa 0b (experimentos 80b37a6af61af192 e 6f49870c35bde58d): uma cópia idêntica
+// recém-criada mede ~92 ms nas duas primeiras execuções com a falha e ~61 ms depois. Com 2
+// execuções de aquecimento por lado, elas rodam, ficam registradas e não entram na conta.
+func TestWarmupRunsDoNotCount(t *testing.T) {
+	cold := func(target string, n int) float64 {
+		if target == "demo-api-b" && n < 2 {
+			return 92
+		}
+		return around(61, n)
+	}
+	f := &fakeRuns{p95Of: cold}
+	m := setup(t, f)
+	e := start(t, m, Spec{B: slowB, WarmupRuns: 2})
+	warm := 0
+	for _, r := range e.Runs {
+		if r.Warmup {
+			warm++
+			if r.Valid || r.Values["p95"] == 0 {
+				t.Fatalf("aquecimento roda, guarda o que mediu e não conta: %+v", r)
+			}
+		}
+	}
+	if warm != 4 || e.Result.Outcome != stats.NoDifference || e.Result.Primary.NA < 5 || e.Result.Primary.NB < 5 {
+		t.Fatalf("esperava 4 aquecimentos e \"sem diferença\": %d %+v", warm, e.Result.Primary)
+	}
+	if err := (Spec{MinRuns: 5, MaxRuns: 10, MarginPct: 5, WarmupRuns: 4, Metric: Metric{Name: MetricP95}}).Validate(openScenario()); err == nil {
+		t.Fatal("mais de 3 execuções de aquecimento por lado deveria ser recusado")
+	}
+}

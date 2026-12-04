@@ -138,7 +138,9 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 		skip(why)
 		return
 	}
-	spec := experiment.Spec{ScenarioID: sc.ID, Name: "Correção: " + a.Title, Metric: MetricFor(a.Metric, sc)}
+	// As cópias A e B são sempre recém-criadas, e um Deployment novo mede diferente nas primeiras
+	// execuções com falha (Etapa 0b): as duas primeiras de cada lado não contam.
+	spec := experiment.Spec{ScenarioID: sc.ID, Name: "Correção: " + a.Title, Metric: MetricFor(a.Metric, sc), WarmupRuns: 2}
 	spec.Normalize()
 	if err := spec.Validate(sc); err != nil {
 		skip("o cenário não serve para um experimento A/B: " + err.Error())

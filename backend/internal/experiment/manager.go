@@ -170,7 +170,7 @@ func (m *Manager) execute(ctx context.Context, e Experiment) {
 
 	// Pares intercalados, alternando quem vai primeiro (A B, B A, A B...): uma deriva do
 	// ambiente ao longo do tempo pesa igual nos dois lados.
-	for pair := 0; pair < e.MaxRuns; pair++ {
+	for pair := 0; pair < e.MaxRuns+e.WarmupRuns; pair++ {
 		order := []string{ArmA, ArmB}
 		if pair%2 == 1 {
 			order = []string{ArmB, ArmA}
@@ -184,6 +184,10 @@ func (m *Manager) execute(ctx context.Context, e Experiment) {
 			if err != nil {
 				finish(Failed, err.Error())
 				return
+			}
+			if armRuns(e.Runs, arm) < e.WarmupRuns {
+				r.Warmup, r.Valid, r.Saturated = true, false, false
+				r.Invalid = fmt.Sprintf("aquecimento: as %d primeiras execuções de cada lado não contam", e.WarmupRuns)
 			}
 			e.Runs = append(e.Runs, r)
 			m.save(&e)
@@ -204,7 +208,7 @@ func (m *Manager) execute(ctx context.Context, e Experiment) {
 			break // um lado sempre satura o gerador e o outro nunca: já está decidido
 		}
 		// Três pares seguidos sem nenhuma execução válida: insistir só gasta tempo.
-		if pair == 2 && len(values(e.Runs, ArmA, e.Metric.Name))+len(values(e.Runs, ArmB, e.Metric.Name)) == 0 {
+		if pair == 2+e.WarmupRuns && len(values(e.Runs, ArmA, e.Metric.Name))+len(values(e.Runs, ArmB, e.Metric.Name)) == 0 {
 			finish(Failed, "nenhuma das seis primeiras execuções valeu para a comparação: "+e.Runs[len(e.Runs)-1].Invalid)
 			return
 		}
@@ -242,6 +246,17 @@ func sameEndpoint(a, b *int) bool {
 
 // runOne dispara uma execução de um lado, espera terminar e mede. Se o runner estiver ocupado
 // com uma execução avulsa, espera a vez em vez de falhar.
+// armRuns conta as execuções já feitas de um lado.
+func armRuns(runs []ArmRun, arm string) int {
+	n := 0
+	for _, r := range runs {
+		if r.Arm == arm {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *Manager) runOne(ctx context.Context, e Experiment, arm string) (ArmRun, error) {
 	sc := e.scenarioFor(arm)
 	var run store.Run

@@ -93,6 +93,11 @@ type Spec struct {
 	MarginPct float64 `json:"marginPct"`
 	// CooldownSeconds é a pausa entre execuções, para o alvo esvaziar filas e conexões.
 	CooldownSeconds int `json:"cooldownSeconds"`
+	// WarmupRuns são as primeiras execuções de cada lado que rodam mas não entram na conta.
+	// Um Deployment recém-criado mede diferente nas primeiras execuções com falha (Etapa 0b:
+	// ~92 ms nas duas primeiras e ~61 ms depois, com a mesma imagem); o re-teste das correções
+	// sempre compara cópias recém-criadas e usa 2. 0 = todas contam.
+	WarmupRuns int `json:"warmupRuns,omitempty"`
 }
 
 // Limites e valores sugeridos.
@@ -101,6 +106,7 @@ const (
 	DefaultMarginPct = 5
 	DefaultCooldown  = 5
 	LimitMaxRuns     = 30
+	MaxWarmupRuns    = 3
 )
 
 // Normalize preenche os valores sugeridos.
@@ -133,6 +139,9 @@ func (s Spec) Validate(sc scenario.Scenario) error {
 	}
 	if s.MarginPct <= 0 || s.MarginPct > 50 {
 		errs = append(errs, "o limite prático deve ficar entre 0% e 50%")
+	}
+	if s.WarmupRuns < 0 || s.WarmupRuns > MaxWarmupRuns {
+		errs = append(errs, fmt.Sprintf("as execuções de aquecimento por lado devem ficar entre 0 e %d", MaxWarmupRuns))
 	}
 	if s.CooldownSeconds < 0 || s.CooldownSeconds > 600 {
 		errs = append(errs, "a pausa entre execuções deve ficar entre 0 s e 600 s")
@@ -190,6 +199,9 @@ type ArmRun struct {
 	// aquecimento: todos os VUs ficaram presos esperando o alvo. Se só um dos lados faz isso,
 	// e sempre, é ele que não aguenta a carga (ver saturation em decide.go).
 	Saturated bool `json:"saturated,omitempty"`
+	// Warmup diz que foi uma execução de aquecimento do lado (Spec.WarmupRuns): roda, fica
+	// registrada com o que mediu, mas não entra na comparação.
+	Warmup bool `json:"warmup,omitempty"`
 	// Values são a métrica principal e as de guarda (ausente = não medida nesta execução).
 	Values map[string]float64 `json:"values,omitempty"`
 	// Version identifica o que rodou (imagens do alvo); Commit, quando a imagem o declara.
