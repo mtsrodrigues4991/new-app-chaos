@@ -82,13 +82,23 @@ func Script(s scenario.Scenario) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, commonJS, strings.TrimRight(s.Target.BaseURL, "/"), s.Profile.WarmupSeconds*1000, optionsJSON, s.RequestTimeout())
+	authJSON := []byte("null")
+	if s.Auth != nil {
+		login := jsonStep(s.Auth.Login, 0, nil)
+		a := map[string]any{"users": s.Auth.Users, "login": login, "header": s.Auth.Header, "value": s.Auth.Value}
+		if authJSON, err = json.Marshal(a); err != nil {
+			return "", err
+		}
+	}
+	fmt.Fprintf(&b, "\nconst AUTH = %s;\n", authJSON)
+	b.WriteString(helpersJS)
 	if s.UsesJourneys() {
 		data, err := journeysJSON(s.Journeys)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, journeyJS, data, len(s.Requests()), MaxMeasuredEndpoints, len(s.Assertions()), MaxMeasuredAssertions)
-		return b.String(), nil
+		return checkSize(b.String())
 	}
 	eps := make([]scenario.Endpoint, len(s.Endpoints))
 	for i, e := range s.Endpoints {
@@ -103,7 +113,18 @@ func Script(s scenario.Scenario) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(&b, endpointJS, endpointsJSON, MaxMeasuredEndpoints)
-	return b.String(), nil
+	return checkSize(b.String())
+}
+
+// MaxScriptBytes: o script vai para o k6 numa variável de ambiente (K6_SCRIPT), e o Linux não
+// aceita uma variável com mais de 128 KiB (MAX_ARG_STRLEN).
+const MaxScriptBytes = 120 << 10
+
+func checkSize(js string) (string, error) {
+	if len(js) > MaxScriptBytes {
+		return "", fmt.Errorf("o cenário ficou grande demais para o k6 (%d KiB, limite %d KiB): diminua a lista de usuários do login ou os passos das jornadas", len(js)>>10, MaxScriptBytes>>10)
+	}
+	return js, nil
 }
 
 // jsStep é um passo de jornada no formato que o script usa.
@@ -136,39 +157,50 @@ func journeysJSON(js []scenario.Journey) (string, error) {
 	for _, j := range js {
 		jj := jsJourney{Name: j.Name, Weight: max(1, j.Weight)}
 		for _, st := range j.Steps {
-			s := jsStep{Step: st, Method: strings.ToUpper(st.Method), Idx: req, Asserts: []jsAssert{},
-				Set: st.Set, Extract: st.Extract, Headers: st.Headers}
-			if s.Set == nil {
-				s.Set = []scenario.VarDef{}
-			}
-			if s.Extract == nil {
-				s.Extract = []scenario.Extract{}
-			}
-			if s.Headers == nil {
-				s.Headers = map[string]string{}
-			}
+			s := jsonStep(st, req, &ck)
 			req++
-			for _, a := range st.Asserts {
-				s.Asserts = append(s.Asserts, jsAssert{Assertion: a, Idx: ck})
-				ck++
-				switch a.Source {
-				case scenario.AssertJSON, scenario.AssertBody:
-					s.NeedBody = true
-				case scenario.AssertStatus:
-					s.HasStatus = true
-				}
-			}
-			for _, e := range st.Extract {
-				if e.From == scenario.FromJSON {
-					s.NeedBody = true
-				}
-			}
 			jj.Steps = append(jj.Steps, s)
 		}
 		out = append(out, jj)
 	}
 	b, err := json.Marshal(out)
 	return string(b), err
+}
+
+// jsonStep monta um passo no formato do script; ck é o contador global de conferências
+// (nil = conferências sem contagem própria, como as do login).
+func jsonStep(st scenario.Step, idx int, ck *int) jsStep {
+	s := jsStep{Step: st, Method: strings.ToUpper(st.Method), Idx: idx, Asserts: []jsAssert{},
+		Set: st.Set, Extract: st.Extract, Headers: st.Headers}
+	if s.Set == nil {
+		s.Set = []scenario.VarDef{}
+	}
+	if s.Extract == nil {
+		s.Extract = []scenario.Extract{}
+	}
+	if s.Headers == nil {
+		s.Headers = map[string]string{}
+	}
+	for _, a := range st.Asserts {
+		ja := jsAssert{Assertion: a, Idx: -1}
+		if ck != nil {
+			ja.Idx = *ck
+			*ck++
+		}
+		s.Asserts = append(s.Asserts, ja)
+		switch a.Source {
+		case scenario.AssertJSON, scenario.AssertBody:
+			s.NeedBody = true
+		case scenario.AssertStatus:
+			s.HasStatus = true
+		}
+	}
+	for _, e := range st.Extract {
+		if e.From == scenario.FromJSON {
+			s.NeedBody = true
+		}
+	}
+	return s
 }
 
 // commonJS é o começo do script, igual nos dois modos: contadores por classe de status e da
@@ -247,33 +279,26 @@ const EP = measured(ENDPOINTS.length, %d);
 export default function () {
   const i = pickWeighted(ENDPOINTS, TOTAL_WEIGHT);
   const e = ENDPOINTS[i];
+  ensureLogin();
+  const headers = Object.assign({}, e.headers || {});
+  const sent = withAuth(headers, false, '');
   const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
-  const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: e.headers || {}, timeout: TIMEOUT });
+  const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: headers, timeout: TIMEOUT });
   const s = res.status;
+  afterAuth(sent, s);
   countStatus(s);
   // Mesmo critério do http_req_failed do k6: sem resposta ou código fora de 200-399.
   record(EP, i, res, s < 200 || s >= 400, steady);
 }
 `
 
-// journeyJS é a carga por jornadas. Parâmetros: jornadas, requisições, limite medido,
-// conferências, limite de conferências com contagem própria.
-const journeyJS = `
-const JOURNEYS = %s;
-const TOTAL_WEIGHT = JOURNEYS.reduce((acc, j) => acc + j.weight, 0);
-const EP = measured(%d, %d);
-const ASSERTED = Math.min(%d, %d);
-const ckFail = [];
-for (let i = 0; i < ASSERTED; i++) ckFail.push(new Counter('ck_' + i + '_fail'));
-const chkTotal = new Counter('chk_total');
-const chkFail = new Counter('chk_fail');
-const steadyChkTotal = new Counter('steady_chk_total');
-const steadyChkFail = new Counter('steady_chk_fail');
-
+// helpersJS são os coringas, a leitura da resposta e o login dos usuários virtuais. Não passa
+// por Fprintf (os "%" são do JavaScript).
+const helpersJS = `
 // --- coringas: {{variavel}}, {{$gerador}}, {{$gerador:arg}}, {{variavel|filtro}} ---
 function rnd(n) { return Math.floor(Math.random() * n); }
 function digits(n) { let s = ''; for (let i = 0; i < n; i++) s += rnd(10); return s; }
-function dv(nums, pesos) { const r = nums.reduce((s, n, i) => s + n * pesos[i], 0) %% 11; return r < 2 ? 0 : 11 - r; }
+function dv(nums, pesos) { const r = nums.reduce((s, n, i) => s + n * pesos[i], 0) % 11; return r < 2 ? 0 : 11 - r; }
 function sufixo() { return Date.now().toString(36) + exec.vu.idInTest.toString(36) + rnd(46656).toString(36); }
 const GEN = {
   celular: () => '+55119' + digits(8),
@@ -360,9 +385,12 @@ function statusOK(s, expected) {
     return it.endsWith('xx') ? Math.floor(s / 100) === Number(it[0]) : s === Number(it);
   });
 }
-for (const j of JOURNEYS) for (const st of j.steps) for (const a of st.asserts) {
-  if (a.op === 'matches' && (a.value || '').indexOf('{{') < 0) a.re = new RegExp(a.value || '');
+function compileAsserts(steps) {
+  for (const st of steps) for (const a of (st.asserts || [])) {
+    if (a.op === 'matches' && (a.value || '').indexOf('{{') < 0) a.re = new RegExp(a.value || '');
+  }
 }
+if (AUTH) compileAsserts([AUTH.login]);
 function evaluate(a, res, body, vars) {
   const expected = render(a.value || '', vars);
   const re = a.op === 'matches' ? (a.re || new RegExp(expected)) : null;
@@ -386,6 +414,91 @@ function extract(e, res, body) {
   else { const b = body(); v = b === undefined ? undefined : lookup(b, e.path).values[0]; }
   return v === undefined || v === null ? undefined : typeof v === 'object' ? JSON.stringify(v) : v;
 }
+// --- login dos usuários virtuais ---
+const loginReqs = new Counter('login_reqs');
+const loginFail = new Counter('login_fail');
+let authVars = null; // o que o login do usuário virtual guardou (nulo = fazer login)
+let asVars = {};     // "entrar como": o que o login de cada outro usuário guardou
+
+function doLogin(u) {
+  const vars = { usuario: u.username, senha: u.password };
+  const st = AUTH.login;
+  for (const d of st.set) vars[d.name] = render(d.value, vars);
+  const headers = {};
+  for (const k in st.headers) headers[k] = render(st.headers[k], vars);
+  const res = http.request(st.method, BASE_URL + render(st.path, vars), st.body ? render(st.body, vars) : null,
+    { headers: headers, timeout: TIMEOUT, responseType: 'text' });
+  let parsed = null;
+  const body = () => {
+    if (parsed === null) { try { parsed = { v: res.json() }; } catch (e) { parsed = { v: undefined }; } }
+    return parsed.v;
+  };
+  let ok = st.hasStatus ? res.status !== 0 : res.status >= 200 && res.status < 300;
+  for (const a of st.asserts) if (!evaluate(a, res, body, vars)) ok = false;
+  for (const e of st.extract) {
+    const v = extract(e, res, body);
+    if (v === undefined) ok = false;
+    else vars[e.name] = v;
+  }
+  loginReqs.add(1);
+  if (!ok) { loginFail.add(1); return null; }
+  return vars;
+}
+
+// ensureLogin faz o login quando o usuário virtual ainda não tem token (ou perdeu com um 401).
+// Os usuários marcados "só para entrar como" não viram usuário virtual.
+const POOL = AUTH ? AUTH.users.filter((u) => !u.onlyAs) : [];
+function ensureLogin() {
+  if (AUTH && authVars === null) authVars = doLogin(POOL[(exec.vu.idInTest - 1) % POOL.length]);
+}
+
+// scopeFor devolve as variáveis do login que valem para o cabeçalho do passo: as do usuário
+// virtual, ou as do usuário de "entrar como" (login feito uma vez e guardado).
+function scopeFor(user) {
+  if (!user) return authVars;
+  if (!(user in asVars) || asVars[user] === null) {
+    const u = AUTH.users.find((x) => x.username === user);
+    asVars[user] = u ? doLogin(u) : null;
+  }
+  return asVars[user];
+}
+
+// withAuth põe o cabeçalho do login, se o passo não tem o próprio e não pediu para ir sem.
+// Devolve quem foi usado ('' = o usuário virtual) ou null se não mandou.
+function withAuth(headers, noAuth, user) {
+  if (!AUTH || noAuth) return null;
+  const scope = scopeFor(user);
+  if (scope === null) return null;
+  const h = AUTH.header.toLowerCase();
+  for (const k in headers) if (k.toLowerCase() === h) return null;
+  headers[AUTH.header] = render(AUTH.value, scope);
+  return user || '';
+}
+
+// afterAuth esquece o token depois de um 401 numa requisição que o levou: o próximo passo
+// faz o login de novo (token vencido ou sessão derrubada).
+function afterAuth(sent, status) {
+  if (sent === null || status !== 401) return;
+  if (sent === '') authVars = null;
+  else asVars[sent] = null;
+}
+`
+
+// journeyJS é a carga por jornadas. Parâmetros: jornadas, requisições, limite medido,
+// conferências, limite de conferências com contagem própria.
+const journeyJS = `
+const JOURNEYS = %s;
+for (const j of JOURNEYS) compileAsserts(j.steps);
+const TOTAL_WEIGHT = JOURNEYS.reduce((acc, j) => acc + j.weight, 0);
+const EP = measured(%d, %d);
+const ASSERTED = Math.min(%d, %d);
+const ckFail = [];
+for (let i = 0; i < ASSERTED; i++) ckFail.push(new Counter('ck_' + i + '_fail'));
+const chkTotal = new Counter('chk_total');
+const chkFail = new Counter('chk_fail');
+const steadyChkTotal = new Counter('steady_chk_total');
+const steadyChkFail = new Counter('steady_chk_fail');
+
 function check(ok, a, steady) {
   chkTotal.add(1);
   if (steady) steadyChkTotal.add(1);
@@ -403,8 +516,9 @@ let vuVars = null;
 export default function () {
   const first = vuVars === null;
   if (first) vuVars = {};
+  ensureLogin();
   const j = JOURNEYS[pickWeighted(JOURNEYS, TOTAL_WEIGHT)];
-  const vars = Object.assign({}, vuVars);
+  const vars = Object.assign({}, authVars || {}, vuVars);
   for (const st of j.steps) {
     if (st.once && !first) continue;
     for (const d of st.set) {
@@ -413,10 +527,12 @@ export default function () {
     }
     const headers = {};
     for (const k in st.headers) headers[k] = render(st.headers[k], vars);
+    const sent = withAuth(headers, st.noAuth, st.user);
     const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
     const res = http.request(st.method, BASE_URL + render(st.path, vars), st.body ? render(st.body, vars) : null,
       { headers: headers, timeout: TIMEOUT, responseType: st.needBody ? 'text' : 'none' });
     const s = res.status;
+    afterAuth(sent, s);
     countStatus(s);
     let parsed = null;
     const body = () => {

@@ -186,3 +186,22 @@ func TestSummaryJourneyChecks(t *testing.T) {
 		t.Fatalf("a que mais reprovou vem primeiro: %+v", f)
 	}
 }
+
+// Com login, o resumo conta os logins e as falhas de login.
+func TestSummaryLogin(t *testing.T) {
+	sc := scenario.Scenario{
+		Auth:      &scenario.Auth{Users: []scenario.Credential{{Username: "u"}}},
+		Endpoints: []scenario.Endpoint{{Method: "GET", Path: "/k", Weight: 1}},
+		Profile:   scenario.Profile{Type: scenario.ProfileRamp, VUs: 5, DurationSeconds: 10},
+	}
+	tot := &Totals{trend: []string{"avg", "max", "med", "min", "p(90)", "p(95)", "p(99)"}, ElapsedSeconds: 10, by: map[string][]float64{
+		"http_reqs": {100}, "http_req_failed": {0}, "http_req_duration": {5, 90, 2, 1, 9, 20, 80}, "login_reqs": {6}, "login_fail": {1},
+	}}
+	if l := tot.Summary(sc).Login; l == nil || l.Requests != 6 || l.Failed != 1 {
+		t.Fatalf("logins: %+v", l)
+	}
+	sc.Auth = nil
+	if l := tot.Summary(sc).Login; l != nil {
+		t.Fatalf("sem login não há resumo de login: %+v", l)
+	}
+}

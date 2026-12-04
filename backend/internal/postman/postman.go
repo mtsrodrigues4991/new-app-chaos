@@ -28,8 +28,11 @@ import (
 type Result struct {
 	Name     string             `json:"name"`
 	Journeys []scenario.Journey `json:"journeys"`
-	Warnings []string           `json:"warnings"`
-	Stats    Stats              `json:"stats"`
+	// Auth é o login dos usuários virtuais, quando a collection tem um login que guarda o token
+	// usado na autenticação Bearer da collection. O passo de login sai das jornadas.
+	Auth     *scenario.Auth `json:"auth,omitempty"`
+	Warnings []string       `json:"warnings"`
+	Stats    Stats          `json:"stats"`
 }
 
 // Stats contam o que foi importado.
@@ -148,9 +151,14 @@ type raw struct {
 	uses  []string // variáveis usadas (caminho, corpo, cabeçalhos, conferências)
 	sets  map[string]bool
 	token bool // guarda uma variável usada como token de autenticação
+	// collAuth: herdou a autenticação Bearer da collection; noAuth: pediu "sem autenticação".
+	collAuth, noAuth bool
 }
 
 type importer struct {
+	collAuth  *auth
+	authVars  map[string]bool // definidas pelo login dos usuários virtuais
+	skip      map[int]bool    // requisições que viraram o login dos usuários virtuais
 	warnings  []string
 	baseVars  map[string]bool
 	staticVar map[string]string
@@ -177,7 +185,7 @@ func Import(data []byte) (*Result, error) {
 	if len(c.Item) == 0 || (c.Info.Schema != "" && !strings.Contains(c.Info.Schema, "getpostman.com")) {
 		return nil, errors.New("o arquivo não parece uma collection do Postman (v2.0 ou v2.1): exporte pela opção Export > Collection v2.1")
 	}
-	im := &importer{baseVars: map[string]bool{}, staticVar: map[string]string{}}
+	im := &importer{baseVars: map[string]bool{}, staticVar: map[string]string{}, authVars: map[string]bool{}, skip: map[int]bool{}, collAuth: c.Auth}
 	for _, v := range c.Variable {
 		val := rawString(v.Value)
 		lk := strings.ToLower(v.Key)
@@ -242,14 +250,19 @@ func Import(data []byte) (*Result, error) {
 	}
 
 	res := &Result{Name: c.Info.Name, Journeys: []scenario.Journey{}}
+	res.Auth = im.auth(all)
 	for gi, g := range groups {
+		var reqs []*raw
 		for _, r := range g.reqs {
 			r.group = gi
+			if !im.skip[r.idx] {
+				reqs = append(reqs, r)
+			}
 		}
-		if len(g.reqs) == 0 {
+		if len(reqs) == 0 {
 			continue
 		}
-		res.Journeys = append(res.Journeys, im.journey(g.name, g.reqs, all))
+		res.Journeys = append(res.Journeys, im.journey(g.name, reqs, all))
 	}
 	res.Warnings = im.warnings
 	if res.Warnings == nil {
@@ -300,6 +313,9 @@ func (im *importer) journey(name string, group []*raw, all []*raw) scenario.Jour
 		for k := range im.staticVar {
 			defined[k] = true
 		}
+		for k := range im.authVars {
+			defined[k] = true
+		}
 		added := false
 		for _, r := range order {
 			own := map[string]bool{}
@@ -313,7 +329,7 @@ func (im *importer) journey(name string, group []*raw, all []*raw) scenario.Jour
 				// Quem define u: a última requisição antes desta, na ordem da collection.
 				var p *raw
 				for _, c := range all {
-					if c.idx < r.idx && c.sets[u] && !prereq[c.idx] && !inGroup[c.idx] {
+					if c.idx < r.idx && c.sets[u] && !prereq[c.idx] && !inGroup[c.idx] && !im.skip[c.idx] {
 						p = c
 					}
 				}
@@ -350,7 +366,7 @@ func (im *importer) journey(name string, group []*raw, all []*raw) scenario.Jour
 		}
 	}
 	for _, k := range staticNames {
-		if usedAny[k] {
+		if usedAny[k] && !im.authVars[k] {
 			static = append(static, scenario.VarDef{Name: k, Value: im.staticVar[k]})
 		}
 	}
@@ -437,6 +453,12 @@ func (im *importer) request(name string, req *request, pre, test string, a *auth
 		default:
 			im.warn(name, "corpo do tipo %q não é suportado e ficou de fora", b.Mode)
 		}
+	}
+	if a != nil && a.Type == "noauth" && im.collAuth != nil {
+		r.noAuth = true
+	}
+	if a != nil && a == im.collAuth && a.Type == "bearer" {
+		r.collAuth = true
 	}
 	if a != nil {
 		switch a.Type {
@@ -568,4 +590,164 @@ func (im *importer) path(name string, u json.RawMessage) string {
 		p = "/" + p
 	}
 	return p
+}
+
+var (
+	userVarRe = regexp.MustCompile(`(?i)^(usuario|user(name)?|login|email|e-?mail)$`)
+	passVarRe = regexp.MustCompile(`(?i)^(senha|pass(word)?|pwd)$`)
+	// Variáveis de outro usuário: usuarioOutro, senha_joao, userB...
+	otherUserRe = regexp.MustCompile(`(?i)^(usuario|user(name)?|login|e-?mail)[_-]?[a-z0-9]+$`)
+	otherPassRe = regexp.MustCompile(`(?i)^(senha|pass(word)?|pwd)[_-]?[a-z0-9]+$`)
+)
+
+// auth acha o login dos usuários virtuais: o passo "só uma vez" que guarda o token usado na
+// autenticação Bearer da collection. Ele sai das jornadas e vira o login do cenário; os passos
+// que herdavam o Bearer ficam sem o cabeçalho (o login põe) e os "sem autenticação" ficam marcados.
+func (im *importer) auth(all []*raw) *scenario.Auth {
+	if im.collAuth == nil || im.collAuth.Type != "bearer" {
+		return nil
+	}
+	tokenVar := ""
+	for _, k := range im.collAuth.Bearer {
+		if k.Key == "token" {
+			if m := placeholderRe.FindStringSubmatch(k.str()); m != nil && strings.TrimSpace(m[0]) == strings.TrimSpace(k.str()) {
+				tokenVar = strings.TrimSpace(m[1])
+			}
+		}
+	}
+	if tokenVar == "" {
+		return nil
+	}
+	var login *raw
+	for _, r := range all {
+		if !r.step.Once {
+			continue
+		}
+		for _, e := range r.step.Extract {
+			if e.Name == tokenVar {
+				login = r
+			}
+		}
+		if login != nil {
+			break
+		}
+	}
+	if login == nil {
+		return nil
+	}
+	st := login.step
+	st.Once = false
+	a := &scenario.Auth{Header: "Authorization", Value: "Bearer {{" + tokenVar + "}}"}
+	userVar, passVar := "", ""
+	for _, u := range login.uses {
+		switch {
+		case userVarRe.MatchString(u):
+			userVar = u
+		case passVarRe.MatchString(u):
+			passVar = u
+		}
+	}
+	if userVar == "" {
+		im.warn(st.Name, "não achei a variável de usuário do login; ajuste o corpo do login para usar {{usuario}} e {{senha}} e informe os usuários")
+	} else {
+		pairs := []string{"{{" + userVar + "}}", "{{usuario}}"}
+		if passVar != "" {
+			pairs = append(pairs, "{{"+passVar+"}}", "{{senha}}")
+			im.authVars[passVar] = true
+		}
+		st.Body = strings.NewReplacer(pairs...).Replace(st.Body)
+		a.Users = []scenario.Credential{{Username: im.staticVar[userVar], Password: im.staticVar[passVar]}}
+		im.authVars[userVar] = true
+	}
+	var set []scenario.VarDef
+	for _, v := range st.Set {
+		if v.Name != userVar && v.Name != passVar {
+			set = append(set, v)
+		}
+	}
+	st.Set = set
+	a.Login = st
+	im.authVars["usuario"], im.authVars["senha"] = true, true
+	for _, e := range st.Extract {
+		im.authVars[e.Name] = true
+	}
+	im.skip[login.idx] = true
+	im.otherLogins(all, login, a)
+	for _, r := range all {
+		if r.collAuth && r.step.Headers["Authorization"] == a.Value {
+			delete(r.step.Headers, "Authorization")
+			if len(r.step.Headers) == 0 {
+				r.step.Headers = nil
+			}
+		}
+		if r.noAuth {
+			r.step.NoAuth = true
+		}
+	}
+	return a
+}
+
+// otherLogins transforma o login de outro usuário (mesma requisição do login, só uma vez, com
+// usuário e senha fixos, guardando outro token) em "entrar como": o usuário entra na lista só
+// para isso, e os passos que mandavam "Bearer {{outroToken}}" passam a entrar como ele.
+func (im *importer) otherLogins(all []*raw, login *raw, a *scenario.Auth) {
+	for _, r := range all {
+		if r == login || !r.step.Once || r.step.Method != login.step.Method || r.step.Path != login.step.Path || len(r.step.Extract) != 1 {
+			continue
+		}
+		tok := r.step.Extract[0].Name
+		value := "Bearer {{" + tok + "}}"
+		set := map[string]string{}
+		for _, v := range r.step.Set {
+			set[v.Name] = v.Value
+		}
+		fixed := func(name string) string {
+			v, ok := set[name]
+			if !ok {
+				v = im.staticVar[name]
+			}
+			if strings.Contains(v, "{{") {
+				return ""
+			}
+			return v
+		}
+		user, pass := "", ""
+		for _, u := range r.uses {
+			switch {
+			case (userVarRe.MatchString(u) || otherUserRe.MatchString(u)) && user == "":
+				user = fixed(u)
+			case (passVarRe.MatchString(u) || otherPassRe.MatchString(u)) && pass == "":
+				pass = fixed(u)
+			}
+		}
+		if user == "" {
+			im.warn(r.step.Name, "login de outro usuário sem usuário fixo; ficou como passo comum")
+			continue
+		}
+		if !a.HasUser(user) {
+			a.Users = append(a.Users, scenario.Credential{Username: user, Password: pass, OnlyAs: true})
+		}
+		used := false
+		for _, c := range all {
+			if c.step.Headers["Authorization"] != value {
+				continue
+			}
+			delete(c.step.Headers, "Authorization")
+			if len(c.step.Headers) == 0 {
+				c.step.Headers = nil
+			}
+			c.step.User = user
+			uses := c.uses[:0]
+			for _, u := range c.uses {
+				if u != tok {
+					uses = append(uses, u)
+				}
+			}
+			c.uses = uses
+			used = true
+		}
+		if used {
+			im.skip[r.idx] = true
+		}
+	}
 }

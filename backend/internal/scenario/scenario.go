@@ -224,8 +224,10 @@ type Scenario struct {
 	// Journeys, quando há, substituem Endpoints: cada iteração da carga executa uma jornada
 	// (passos em sequência, com variáveis e conferências), sorteada pelo peso.
 	Journeys []Journey `json:"journeys,omitempty"`
-	Profile  Profile   `json:"profile"`
-	Faults   []Fault   `json:"faults,omitempty"`
+	// Auth, quando há, é o login dos usuários virtuais (vale para endpoints e jornadas).
+	Auth    *Auth   `json:"auth,omitempty"`
+	Profile Profile `json:"profile"`
+	Faults  []Fault `json:"faults,omitempty"`
 	// ProbePath é o endpoint consultado a cada 1 s no modo só caos (ex.: /health).
 	ProbePath string `json:"probePath,omitempty"`
 	// SLO ausente (cenários antigos) usa DefaultSLO.
@@ -297,7 +299,7 @@ func (s Scenario) Validate() error {
 	}
 	if s.HasLoad() {
 		if s.UsesJourneys() {
-			errs = append(errs, validateJourneys(s.Journeys)...)
+			errs = append(errs, validateJourneys(s.Journeys, s.Auth)...)
 		} else if len(s.Endpoints) == 0 {
 			errs = append(errs, "adicione pelo menos um endpoint ou uma jornada")
 		}
@@ -313,6 +315,9 @@ func (s Scenario) Validate() error {
 			default:
 				errs = append(errs, fmt.Sprintf("endpoint %d: método inválido %q", i+1, e.Method))
 			}
+		}
+		if s.Auth != nil {
+			errs = append(errs, validateAuth(s.Auth)...)
 		}
 		if s.Profile.VUs < 1 || s.Profile.VUs > 5000 {
 			errs = append(errs, "VUs deve estar entre 1 e 5000")

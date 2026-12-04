@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api, Assertion, AssertOp, AssertSource, Extract, Journey, PostmanImport, Step, VarDef } from '../api';
+import { api, Assertion, AssertOp, AssertSource, Auth, Credential, Extract, Journey, PostmanImport, Step, VarDef } from '../api';
 
 // Editor de jornadas: cada jornada é uma "receita" que um usuário virtual segue, passo a passo.
 // Em cada passo: o que enviar (com coringas), o que guardar da resposta e o que conferir.
@@ -53,10 +53,24 @@ function stepSummary(s: Step): string {
   if (s.extract?.length) parts.push('guarda ' + s.extract.map((e) => e.name).join(', '));
   if (s.set?.length) parts.push('define ' + s.set.map((v) => v.name).join(', '));
   if (s.once) parts.push('só na 1ª iteração');
+  if (s.noAuth) parts.push('sem login');
+  if (s.user) parts.push(`como ${s.user}`);
   return parts.join(' · ');
 }
 
-export default function JourneyEditor({ journeys, onChange }: { journeys: Journey[]; onChange: (js: Journey[]) => void }) {
+// users são os usuários do login dos usuários virtuais (para o "entrar como"); onAuth recebe o
+// login detectado na collection importada.
+export default function JourneyEditor({
+  journeys,
+  onChange,
+  users,
+  onAuth,
+}: {
+  journeys: Journey[];
+  onChange: (js: Journey[]) => void;
+  users?: string[];
+  onAuth?: (a: Auth) => void;
+}) {
   const [open, setOpen] = useState<number | null>(journeys.length === 1 ? 0 : null);
   const [imported, setImported] = useState<PostmanImport | null>(null);
   const [importErr, setImportErr] = useState('');
@@ -80,6 +94,7 @@ export default function JourneyEditor({ journeys, onChange }: { journeys: Journe
       const res = await api.importPostman(parsed);
       if (journeys.length > 0 && !window.confirm(`Substituir as ${journeys.length} jornada(s) atuais pelas ${res.journeys.length} importadas?`)) return;
       onChange(res.journeys);
+      if (res.auth) onAuth?.(res.auth);
       setImported(res);
       setOpen(null);
     } catch (e) {
@@ -120,6 +135,13 @@ export default function JourneyEditor({ journeys, onChange }: { journeys: Journe
             {imported.stats.extracts} valores guardados da resposta.
           </strong>{' '}
           Os passos de que uma jornada depende (ex.: o cadastro que cria o id usado na consulta) entram no começo dela.
+          {imported.auth && (
+            <>
+              {' '}
+              O login da collection virou o <strong>login dos usuários virtuais</strong> ({imported.auth.users.length} usuário
+              {imported.auth.users.length === 1 ? '' : 's'}); confira a lista de usuários logo abaixo.
+            </>
+          )}
           {imported.warnings.length > 0 && (
             <>
               <div style={{ marginTop: 6 }}>Não deu para traduzir ({imported.warnings.length}), ajuste no editor se precisar:</div>
@@ -162,7 +184,7 @@ export default function JourneyEditor({ journeys, onChange }: { journeys: Journe
               Remover
             </button>
           </div>
-          {open === i && <StepList steps={j.steps} onChange={(steps) => setJourney(i, { steps })} />}
+          {open === i && <StepList steps={j.steps} users={users} onChange={(steps) => setJourney(i, { steps })} />}
         </div>
       ))}
       {journeys.length > 0 && (
@@ -188,7 +210,7 @@ export default function JourneyEditor({ journeys, onChange }: { journeys: Journe
   );
 }
 
-function StepList({ steps, onChange }: { steps: Step[]; onChange: (s: Step[]) => void }) {
+function StepList({ steps, users, onChange }: { steps: Step[]; users?: string[]; onChange: (s: Step[]) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   const setStep = (i: number, patch: Partial<Step>) => onChange(steps.map((s, k) => (k === i ? { ...s, ...patch } : s)));
   const move = (i: number, d: number) => {
@@ -220,7 +242,7 @@ function StepList({ steps, onChange }: { steps: Step[]; onChange: (s: Step[]) =>
               </button>
             </span>
           </div>
-          {open === i && <StepForm step={s} onChange={(p) => setStep(i, p)} />}
+          {open === i && <StepForm step={s} users={users} onChange={(p) => setStep(i, p)} />}
         </li>
       ))}
       <li className="step-add">
@@ -232,7 +254,9 @@ function StepList({ steps, onChange }: { steps: Step[]; onChange: (s: Step[]) =>
   );
 }
 
-function StepForm({ step, onChange }: { step: Step; onChange: (p: Partial<Step>) => void }) {
+// users: usuários do login (undefined = cenário sem login). login: o formulário é o da requisição
+// de login, sem as opções que só fazem sentido nos passos.
+function StepForm({ step, users, login, onChange }: { step: Step; users?: string[]; login?: boolean; onChange: (p: Partial<Step>) => void }) {
   const set = step.set ?? [];
   const extract = step.extract ?? [];
   const asserts = step.asserts ?? [];
@@ -240,16 +264,40 @@ function StepForm({ step, onChange }: { step: Step; onChange: (p: Partial<Step>)
   const setHeaders = (list: [string, string][]) => onChange({ headers: list.length ? Object.fromEntries(list) : undefined });
   return (
     <div className="step-form">
-      <div className="row">
-        <label className="grow">
-          Nome do passo
-          <input value={step.name} onChange={(e) => onChange({ name: e.target.value })} />
-        </label>
-        <label className="check" title="Para login: roda só na primeira iteração de cada usuário virtual, e o que ele guarda vale para as seguintes">
-          <input type="checkbox" checked={!!step.once} onChange={(e) => onChange({ once: e.target.checked || undefined })} />
-          Só na primeira iteração (ex.: login)
-        </label>
-      </div>
+      {!login && (
+        <div className="row">
+          <label className="grow">
+            Nome do passo
+            <input value={step.name} onChange={(e) => onChange({ name: e.target.value })} />
+          </label>
+          <label className="check" title="Roda só na primeira iteração de cada usuário virtual, e o que ele guarda vale para as seguintes">
+            <input type="checkbox" checked={!!step.once} onChange={(e) => onChange({ once: e.target.checked || undefined })} />
+            Só na primeira iteração
+          </label>
+        </div>
+      )}
+      {!login && users && (
+        <div className="row">
+          <label className="check" title="Manda a requisição sem o cabeçalho do login (ex.: conferir que sem token a resposta é 401)">
+            <input type="checkbox" checked={!!step.noAuth} onChange={(e) => onChange({ noAuth: e.target.checked || undefined, user: undefined })} />
+            Sem login
+          </label>
+          <label title="Manda a requisição com o login de outro usuário da lista (ex.: conferir que um usuário não vê o recurso de outro)">
+            Entrar como
+            <select value={step.user ?? ''} disabled={!!step.noAuth} onChange={(e) => onChange({ user: e.target.value || undefined })}>
+              <option value="">o próprio usuário virtual</option>
+              {users.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      {!login && !users && (step.noAuth || step.user) && (
+        <p className="error small">Este passo usa “sem login” ou “entrar como”, mas o cenário não tem login dos usuários virtuais.</p>
+      )}
 
       <h4>1. Antes de enviar, defina</h4>
       <Pairs
@@ -403,6 +451,155 @@ function AssertRows({ rows, onChange }: { rows: Assertion[]; onChange: (r: Asser
       <button type="button" className="link" onClick={() => onChange([...rows, { name: '', source: 'json', path: '', op: 'equals', value: '' }])}>
         Adicionar
       </button>
+    </div>
+  );
+}
+
+// --- login dos usuários virtuais ---
+
+export function newAuth(): Auth {
+  return {
+    users: [],
+    login: {
+      name: 'login',
+      method: 'POST',
+      path: '/login',
+      body: '{"usuario": "{{usuario}}", "senha": "{{senha}}"}',
+      headers: { 'Content-Type': 'application/json' },
+      extract: [{ name: 'token', from: 'json', path: 'token' }],
+      asserts: [{ name: 'login', source: 'status', op: 'equals', value: '200' }],
+    },
+    header: 'Authorization',
+    value: 'Bearer {{token}}',
+  };
+}
+
+// Uma credencial por linha: "usuario:senha" (a senha pode ter ":").
+export function parseUsers(text: string, onlyAs = false): Credential[] {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const i = l.indexOf(':');
+      const c: Credential = i < 0 ? { username: l, password: '' } : { username: l.slice(0, i).trim(), password: l.slice(i + 1) };
+      return onlyAs ? { ...c, onlyAs: true } : c;
+    });
+}
+
+export function formatUsers(us: Credential[]): string {
+  return us.map((u) => `${u.username}:${u.password}`).join('\n');
+}
+
+// Gera "carga0001:carga123" até "carga0500:carga123".
+export function sequenceUsers(prefix: string, from: number, to: number, digits: number, password: string): Credential[] {
+  const out: Credential[] = [];
+  for (let n = from; n <= to && out.length < 2000; n++) out.push({ username: prefix + String(n).padStart(digits, '0'), password });
+  return out;
+}
+
+export function AuthEditor({ auth, onChange }: { auth: Auth; onChange: (a: Auth) => void }) {
+  // O texto fica local para a digitação não ser reformatada a cada tecla.
+  const [text, setText] = useState(() => formatUsers(auth.users.filter((u) => !u.onlyAs)));
+  const [asText, setAsText] = useState(() => formatUsers(auth.users.filter((u) => u.onlyAs)));
+  const [seq, setSeq] = useState({ prefix: 'carga', from: 1, to: 500, digits: 4, password: '' });
+  const [showLogin, setShowLogin] = useState(false);
+  const setUsers = (t: string, as: string) => {
+    setText(t);
+    setAsText(as);
+    onChange({ ...auth, users: [...parseUsers(t), ...parseUsers(as, true)] });
+  };
+  const pool = auth.users.filter((u) => !u.onlyAs);
+  const n = pool.length;
+  const noPassword = pool.filter((u) => !u.password).length;
+  const guarded = (auth.login.extract ?? []).map((e) => e.name).filter(Boolean);
+  return (
+    <div className="auth-editor">
+      <p className="muted small">
+        Cada usuário virtual entra com um usuário da lista (o 1º usa o 1º, o 2º usa o 2º, e assim por diante; se houver mais usuários virtuais que
+        usuários, a lista recomeça). O login roda uma vez por usuário virtual e de novo se uma resposta vier 401. Use um usuário por usuário virtual para
+        os dados de um não interferirem nos do outro.
+      </p>
+      <label>
+        <span>
+          Usuários dos usuários virtuais, um por linha, no formato <code>usuario:senha</code>
+        </span>
+        <textarea className="mono" rows={Math.min(8, Math.max(3, n))} value={text} onChange={(e) => setUsers(e.target.value, asText)} placeholder={'carga0001:carga123\ncarga0002:carga123'} />
+      </label>
+      <div className="muted small tnum">
+        {n} usuário{n === 1 ? '' : 's'}
+        {noPassword > 0 && ` · ${noPassword} sem senha`}
+      </div>
+      <details className="small" style={{ marginTop: 6 }}>
+        <summary>Gerar uma sequência (ex.: carga0001 a carga0500)</summary>
+        <div className="row">
+          <label>
+            Prefixo
+            <input className="mono" value={seq.prefix} onChange={(e) => setSeq({ ...seq, prefix: e.target.value })} />
+          </label>
+          <label>
+            De
+            <input type="number" className="narrow" min={0} value={seq.from} onChange={(e) => setSeq({ ...seq, from: Number(e.target.value) })} />
+          </label>
+          <label>
+            Até
+            <input type="number" className="narrow" min={0} value={seq.to} onChange={(e) => setSeq({ ...seq, to: Number(e.target.value) })} />
+          </label>
+          <label title="Quantos dígitos, com zeros à esquerda">
+            Dígitos
+            <input type="number" className="narrow" min={1} max={10} value={seq.digits} onChange={(e) => setSeq({ ...seq, digits: Number(e.target.value) })} />
+          </label>
+          <label>
+            Senha
+            <input className="mono" value={seq.password} onChange={(e) => setSeq({ ...seq, password: e.target.value })} />
+          </label>
+          <button
+            type="button"
+            disabled={!seq.prefix || seq.to < seq.from}
+            onClick={() => setUsers([text.trim(), formatUsers(sequenceUsers(seq.prefix, seq.from, seq.to, seq.digits, seq.password))].filter(Boolean).join('\n'), asText)}
+          >
+            Acrescentar à lista
+          </button>
+        </div>
+      </details>
+
+      <label style={{ marginTop: 12 }} title="Não viram usuário virtual: servem para os passos com “entrar como” (ex.: conferir que um usuário não vê a chave de outro)">
+        Usuários só para “entrar como”, um por linha (opcional)
+        <textarea
+          className="mono"
+          rows={Math.min(4, Math.max(2, auth.users.length - n))}
+          value={asText}
+          onChange={(e) => setUsers(text, e.target.value)}
+          placeholder="joao:joao123"
+        />
+      </label>
+
+      <div className="row">
+        <label>
+          Cabeçalho mandado em cada requisição
+          <input className="mono" value={auth.header} onChange={(e) => onChange({ ...auth, header: e.target.value })} placeholder="Authorization" />
+        </label>
+        <label className="grow">
+          Valor
+          <input className="mono" value={auth.value} onChange={(e) => onChange({ ...auth, value: e.target.value })} placeholder="Bearer {{token}}" />
+        </label>
+      </div>
+
+      <div className="step-head" style={{ marginTop: 12 }} onClick={() => setShowLogin(!showLogin)}>
+        <span className="step-method mono">{auth.login.method}</span>
+        <span className="mono step-path">{auth.login.path}</span>
+        <span className="step-name">Requisição de login</span>
+        <span className="muted small">{guarded.length ? 'guarda ' + guarded.join(', ') + ' para todos os passos' : 'não guarda nada da resposta'}</span>
+      </div>
+      {showLogin && (
+        <>
+          <p className="muted small">
+            No login, <code>{'{{usuario}}'}</code> e <code>{'{{senha}}'}</code> são os do usuário virtual. O que ele guarda da resposta (ex.:{' '}
+            <code>{'{{token}}'}</code>, <code>{'{{conta}}'}</code>) vale em todos os passos das jornadas.
+          </p>
+          <StepForm step={auth.login} login onChange={(p) => onChange({ ...auth, login: { ...auth.login, ...p } })} />
+        </>
+      )}
     </div>
   );
 }

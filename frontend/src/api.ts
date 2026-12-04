@@ -71,7 +71,9 @@ export type Step = {
   path: string;
   body?: string;
   headers?: Record<string, string>;
-  once?: boolean; // só na primeira iteração de cada usuário virtual (ex.: login)
+  once?: boolean; // só na primeira iteração de cada usuário virtual
+  noAuth?: boolean; // manda sem o cabeçalho do login (ex.: conferir que sem token dá 401)
+  user?: string; // "entrar como": manda com o login de outro usuário da lista (ex.: teste de BOLA)
   set?: VarDef[];
   extract?: Extract[];
   asserts?: Assertion[];
@@ -79,9 +81,16 @@ export type Step = {
 
 export type Journey = { name: string; weight: number; steps: Step[] };
 
+// Login dos usuários virtuais: o VU n usa users[(n-1) % total], faz o login na primeira iteração
+// (e de novo depois de um 401) e manda header: value em cada requisição. {{usuario}} e {{senha}}
+// valem no login; o que ele guarda (ex.: {{token}}, {{conta}}) vale em todos os passos.
+export type Credential = { username: string; password: string; onlyAs?: boolean }; // onlyAs: só para o "entrar como"
+export type Auth = { users: Credential[]; login: Step; header: string; value: string };
+
 export type PostmanImport = {
   name: string;
   journeys: Journey[];
+  auth?: Auth; // login detectado na collection (autenticação Bearer + requisição de login)
   warnings: string[];
   stats: { requests: number; journeys: number; steps: number; assertions: number; extracts: number; variables: number };
 };
@@ -144,6 +153,7 @@ export type Scenario = {
   mode: Mode;
   endpoints: Endpoint[];
   journeys?: Journey[]; // quando há, substituem os endpoints
+  auth?: Auth;
   profile: Profile;
   faults?: Fault[];
   probePath?: string;
@@ -362,6 +372,7 @@ export type Summary = {
   endpoints: EndpointSummary[];
   unmeasuredEndpoints?: number;
   checks?: ChecksSummary; // conferências das jornadas (janela estável)
+  login?: { requests: number; failed: number }; // logins dos usuários virtuais (execução inteira)
   droppedIterations?: number;
   warnings?: string[]; // por que a execução não serve para comparação
 };
