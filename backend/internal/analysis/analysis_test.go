@@ -224,3 +224,42 @@ func TestDescribeVersionsAndSummary(t *testing.T) {
 		}
 	}
 }
+
+// seq devolve uma resposta diferente a cada chamada.
+type seq struct {
+	resps []string
+	calls int
+}
+
+func (s *seq) Info() ai.ProviderInfo { return ai.ProviderInfo{ID: "seq"} }
+func (s *seq) Generate(_ context.Context, r ai.Request) (ai.Response, error) {
+	t := s.resps[min(s.calls, len(s.resps)-1)]
+	s.calls++
+	return ai.Response{Text: t, Model: "m", InputTokens: 100, OutputTokens: 10}, nil
+}
+
+// Caso real da Etapa 0b (execução abd96f9c7b649e2a, CPU no pix-api): a IA devolveu o relatório
+// no formato certo, mas com resumo, causas e correções vazios. Agora ele é pedido de novo uma
+// vez, e só é salvo com resumo.
+func TestEmptyReportIsRetriedOnce(t *testing.T) {
+	empty := `{"summary":"","scoreExplanation":"","breakingPoint":{"found":false,"description":"não quebrou"},"faultFindings":[],"causes":[],"fixes":[]}`
+	good := `{"summary":"resumo","scoreExplanation":"nota","breakingPoint":{"found":false,"description":"x"},"faultFindings":[],"causes":[],"fixes":[]}`
+	s := &seq{resps: []string{empty, good}}
+	rep, err := Analyze(context.Background(), s, "m", Input{Current: runData("r", 20)})
+	if err != nil || rep.Content.Summary != "resumo" || s.calls != 2 || rep.Usage.InputTokens != 200 {
+		t.Fatalf("esperava a 2ª resposta, com o consumo das duas: %v %+v (%d chamadas)", err, rep.Usage, s.calls)
+	}
+	s = &seq{resps: []string{empty}}
+	if _, err := Analyze(context.Background(), s, "m", Input{Current: runData("r", 20)}); err == nil || s.calls != MaxAnalysisAttempts {
+		t.Fatalf("vazio duas vezes: erro e nada salvo (%v, %d chamadas)", err, s.calls)
+	}
+}
+
+// A segunda tentativa leva o aviso do que faltou (repetir igual deu o mesmo vazio).
+func TestEmptyReportRetryCarriesNotice(t *testing.T) {
+	f := &fake{resp: `{"summary":"","scoreExplanation":"","breakingPoint":{"found":false,"description":"x"},"faultFindings":[],"causes":[],"fixes":[]}`}
+	_, _ = Analyze(context.Background(), f, "m", Input{Current: runData("r", 20)})
+	if last := f.got.Messages[len(f.got.Messages)-1].Content; !strings.Contains(last, "Preencha todos os campos") {
+		t.Fatalf("a segunda tentativa deveria avisar o que faltou: %q", last[max(0, len(last)-200):])
+	}
+}

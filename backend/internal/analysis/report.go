@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -271,7 +272,7 @@ func Analyze(ctx context.Context, p ai.Provider, model string, in Input) (Report
 		system += codeInstructions(in.Code)
 		task += "\n" + codeReportTask
 	}
-	resp, err := p.Generate(ctx, ai.Request{
+	req := ai.Request{
 		Model:     model,
 		System:    system,
 		Context:   evidence(in),
@@ -279,13 +280,32 @@ func Analyze(ctx context.Context, p ai.Provider, model string, in Input) (Report
 		Schema:    reportSchema(in.Reference != nil, in.Code != nil),
 		MaxTokens: 16000,
 		Tools:     codeTools(in.Code),
-	})
-	if err != nil {
-		return Report{}, err
 	}
+	// O formato garante os campos, não o conteúdo: na Etapa 0b uma análise voltou com o resumo,
+	// as causas e as correções vazios (só o ponto de quebra preenchido) e foi salva assim. Um
+	// relatório sem resumo é refeito uma vez; se vier vazio de novo, nada é salvo.
+	var resp ai.Response
 	var c Content
-	if err := json.Unmarshal([]byte(resp.Text), &c); err != nil {
-		return Report{}, fmt.Errorf("a IA devolveu um relatório fora do formato: %w", err)
+	for attempt := 1; ; attempt++ {
+		r, err := p.Generate(ctx, req)
+		resp = addUsage(resp, r)
+		if err != nil {
+			return Report{}, err
+		}
+		c = Content{}
+		if err := json.Unmarshal([]byte(r.Text), &c); err != nil {
+			return Report{}, fmt.Errorf("a IA devolveu um relatório fora do formato: %w", err)
+		}
+		if strings.TrimSpace(c.Summary) != "" {
+			break
+		}
+		if attempt == MaxAnalysisAttempts {
+			return Report{}, fmt.Errorf("a IA devolveu um relatório sem resumo %d vezes seguidas; nada foi salvo, tente de novo", attempt)
+		}
+		log.Printf("análise: a IA devolveu um relatório sem resumo; pedindo de novo")
+		// Repetir a mesma pergunta deu o mesmo relatório vazio (Etapa 0b, duas vezes seguidas):
+		// a segunda leva o aviso do que faltou.
+		req.Messages = []ai.Message{{Role: "user", Content: task + "\n\n" + emptyReportRetry}}
 	}
 	if in.Reference == nil {
 		c.Regression = nil
@@ -302,6 +322,24 @@ func Analyze(ctx context.Context, p ai.Provider, model string, in Input) (Report
 		}
 	}
 	return rep, nil
+}
+
+// emptyReportRetry vai junto da tarefa quando o primeiro relatório voltou vazio.
+const emptyReportRetry = "Atenção: uma tentativa anterior devolveu o relatório só com o ponto de quebra, e com o resumo, a explicação da nota, as falhas, as causas e as correções vazios. Preencha todos os campos. Se a aplicação aguentou a falha, diga isso no resumo e explique a nota; as falhas aplicadas têm sempre uma entrada em faultFindings."
+
+// MaxAnalysisAttempts é quantas vezes a análise é pedida quando a IA devolve o relatório vazio.
+const MaxAnalysisAttempts = 2
+
+// addUsage soma o consumo de duas chamadas (o modelo fica o da última).
+func addUsage(a, b ai.Response) ai.Response {
+	b.InputTokens += a.InputTokens
+	b.OutputTokens += a.OutputTokens
+	b.CacheReadTokens += a.CacheReadTokens
+	b.ToolCalls += a.ToolCalls
+	if b.Model == "" {
+		b.Model = a.Model
+	}
+	return b
 }
 
 // Chat responde a última pergunta de history (que deve terminar com uma mensagem do usuário).
