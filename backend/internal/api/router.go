@@ -20,6 +20,7 @@ import (
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/dockerx"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/experiment"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/fix"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/gate"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/kube"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/load"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/runner"
@@ -35,6 +36,8 @@ type Server struct {
 	Runner *runner.Manager
 	// Experiments roda os experimentos A/B (a fila de execuções intercaladas).
 	Experiments *experiment.Manager
+	// Gates é o gate de release (nil = indisponível).
+	Gates *gate.Manager
 	// Fixes leva uma correção sugerida até um PR em rascunho (nil = indisponível).
 	Fixes *fix.Manager
 	AI    *ai.Registry
@@ -102,6 +105,11 @@ func (s *Server) Router() http.Handler {
 	r.Post("/api/experiments", s.createExperiment)
 	r.Get("/api/experiments/{id}", s.getExperiment)
 	r.Post("/api/experiments/{id}/abort", s.abortExperiment)
+
+	r.Get("/api/gates", s.listGates)
+	r.Post("/api/gates", s.createGate)
+	r.Get("/api/gates/{id}", s.getGate)
+	r.Post("/api/gates/{id}/abort", s.abortGate)
 
 	r.Get("/api/settings/ai", s.getAISettings)
 	r.Put("/api/settings/ai", s.putAISettings)

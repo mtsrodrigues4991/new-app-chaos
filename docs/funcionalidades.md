@@ -110,6 +110,49 @@ Se o cenário também disser como o CI do repositório constrói a imagem (o wor
 
 Limites: só alvos no Kubernetes; o alvo precisa ser autocontido (um Deployment que usa Secret, ConfigMap ou volume do namespace dele é recusado, em vez de copiado pela metade); o cenário precisa de carga por taxa de chegada. No cenário: "Workflow de build" e "Imagem publicada". No ambiente: o `PR_GITHUB_TOKEN` precisa também da permissão de disparar workflows (Actions, ou o escopo `workflow` num token clássico), e o cluster precisa conseguir baixar a imagem (pacote público, ou um Secret de pull no namespace efêmero, informado em `EPHEMERAL_PULL_SECRET`).
 
+## Gate de release no CI
+
+O mesmo experimento A/B, agora como **porta do merge**: o CI do repositório da aplicação pede, o app mede, e o job passa ou falha.
+
+1. **Pedido.** O workflow do repositório chama o reutilizável deste repositório (`.github/workflows/nac-gate.yml`), que compila e roda o CLI `nac gate`. Num pull request, repositório, commit base, commit head e número do PR saem do evento.
+2. **Login sem segredo.** O job pede ao GitHub um token OIDC (permissão `id-token: write`, audiência `new-app-chaos`); o app confere a assinatura com as chaves públicas do GitHub, a validade e se o repositório está em `GATE_OIDC_REPOS` (`gate.oidcRepos` no chart). O token só abre as rotas do gate, e um repositório só pede e só enxerga os próprios gates. Fora do GitHub Actions, o CLI entra com `NAC_USER`/`NAC_PASSWORD`.
+3. **Quais cenários.** Os do repositório marcados com **"Usar no gate de release"** (em "Código da aplicação" do cenário), ou os que o workflow listar (`scenarios:`, por id ou nome). No máximo 5.
+4. **Medição.** Base (A) e head (B) são construídas pelo mesmo pipeline (o mesmo `nac-build` do re-teste, as duas ao mesmo tempo), sobem como cópias recém-criadas no namespace efêmero e são comparadas num experimento com as duas primeiras execuções de cada lado como aquecimento. Métrica: p95 com carga, nota sem ela. Os gates entram em fila: um por vez.
+5. **Decisão, sem IA:**
+   - **barra** se a métrica principal ou uma guarda (erro, nota, CPU por requisição) **piorou**, pela mesma regra do experimento (intervalo de 95%, limite prático de 5%, piso de ruído do último A/A);
+   - **barra** se um **SLO do veredito passa na base e reprova na candidata** na maioria das execuções válidas: latência, erro, conferências das jornadas e invariantes. É regressão de comportamento, mesmo com o p95 igual;
+   - **inconclusivo barra** por padrão (`inconclusive: pass` muda);
+   - um SLO que **já reprovava na base** não barra (não é culpa do PR), mas aparece no relatório;
+   - o primeiro cenário que barra encerra o gate (os outros só gastariam cluster).
+6. **Resultado.** O CLI sai com **0 (aprovado), 1 (barrado) ou 2 (sem decisão:** build, cluster, abortado). O relatório vai no resumo do job, num comentário do PR e na tela **Gates** do app, com link para cada experimento. Com "Require status checks to pass" no branch, o merge espera o gate.
+
+Cancelar o job (um push novo no PR, por exemplo) aborta o gate e o experimento, e as cópias são apagadas. Se o app estiver desligado, `if-offline: fail` (padrão) falha o job e `if-offline: skip` passa com um aviso de que o PR **não foi medido**: é o que o itau-case-pix usa, porque o cluster da demo fica desligado fora dos testes.
+
+Exemplo, no repositório da aplicação:
+
+```yaml
+name: Gate de release
+on:
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: nac-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  gate:
+    uses: mtsrodrigues4991/new-app-chaos/.github/workflows/nac-gate.yml@main
+    with:
+      app-url: https://new-app-chaos-aa7c69.eastus2.cloudapp.azure.com
+      if-offline: skip
+```
+
+Ou, de qualquer terminal: `NAC_USER=... NAC_PASSWORD=... nac gate --url https://app --repo dono/repo --base <sha> --head <sha> [--pr 7] [--scenario consulta]`.
+
+Limites: os mesmos do re-teste (alvo no Kubernetes, autocontido, carga por taxa de chegada, build configurado no cenário); todos os cenários de um gate usam o mesmo build. Um gate de um cenário de 60 s leva ~20-30 min (build ~4 min, 14 execuções no mínimo).
+
 ## Caos
 
 Três modos por cenário (só carga, só caos, carga + caos). No editor, as falhas são blocos numa linha do tempo: arraste para mover, puxe as bordas para mudar a duração (setas do teclado também funcionam). Uma falha por vez neste marco. Falhas e parâmetros (nomes iguais aos do krkn):

@@ -12,6 +12,7 @@ import Login from './pages/Login';
 import Users from './pages/Users';
 import Experiments, { ExperimentView, NewExperiment } from './pages/Experiments';
 import Fixes, { FixView } from './pages/Fixes';
+import Gates, { GateView } from './pages/Gates';
 
 const nav: { path: string; label: string; icon: IconName }[] = [
   { path: 'alvos', label: 'Alvos', icon: 'target' },
@@ -19,6 +20,7 @@ const nav: { path: string; label: string; icon: IconName }[] = [
   { path: 'execucoes', label: 'Execuções', icon: 'pulse' },
   { path: 'experimentos', label: 'Experimentos', icon: 'chart' },
   { path: 'correcoes', label: 'Correções', icon: 'scenario' },
+  { path: 'gates', label: 'Gates', icon: 'check' },
   { path: 'configuracoes', label: 'Configurações', icon: 'settings' },
 ];
 
@@ -126,6 +128,8 @@ function Shell({ me }: { me: Me | null }) {
           {section === 'experimentos' && id && id !== 'novo' && <ExperimentView id={id} />}
           {section === 'correcoes' && !id && <Fixes />}
           {section === 'correcoes' && id && <FixView id={id} />}
+          {section === 'gates' && !id && <Gates />}
+          {section === 'gates' && id && <GateView id={id} />}
           {section === 'configuracoes' && <Settings />}
           {section === 'usuarios' && user?.admin && <Users me={user} />}
         </div>
