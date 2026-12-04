@@ -44,6 +44,7 @@ const outcomeClass: Record<Outcome, string> = {
 const metricLabel: Record<MetricName, string> = {
   p50: 'p50 (ms)',
   p95: 'p95 (ms)',
+  p90: 'p90 (ms)',
   p99: 'p99 (ms)',
   avg: 'latência média (ms)',
   error_rate: 'taxa de erro (%)',
@@ -163,7 +164,7 @@ export function NewExperiment() {
   const sc = scenarios.find((s) => s.id === scenarioId);
   const k8s = sc ? targetPlatform(sc.target) === 'kubernetes' : !!health?.kubernetes;
   const mode = sc?.mode || 'load';
-  const metrics: MetricName[] = mode === 'chaos' ? ['score'] : mode === 'both' ? ['p95', 'p99', 'p50', 'avg', 'error_rate', 'score'] : ['p95', 'p99', 'p50', 'avg', 'error_rate'];
+  const metrics: MetricName[] = mode === 'chaos' ? ['score'] : mode === 'both' ? ['p95', 'p90', 'p99', 'p50', 'avg', 'error_rate', 'score'] : ['p95', 'p90', 'p99', 'p50', 'avg', 'error_rate'];
   const closed = sc && mode !== 'chaos' && !openModel(sc.profile);
   const perRun = sc ? sc.profile.durationSeconds + 15 : 0;
 

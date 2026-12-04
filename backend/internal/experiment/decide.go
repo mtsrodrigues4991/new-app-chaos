@@ -93,6 +93,7 @@ func Measure(arm string, m Metric, d RunData) ArmRun {
 			}
 		}
 		r.Values[MetricP50], r.Values[MetricP95], r.Values[MetricP99], r.Values[MetricAvg] = seg.P50Ms, seg.P95Ms, seg.P99Ms, seg.AvgMs
+		r.Values[MetricP90] = seg.P90Ms
 		r.Values[MetricErrorRate] = seg.ErrorRatePct
 		if cpu, ok := steadyCPU(d.Windows, sc.Profile); ok && s.Steady.RPS > 0 {
 			r.Values[MetricCPUPerRequest] = cpu / s.Steady.RPS

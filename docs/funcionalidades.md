@@ -41,7 +41,7 @@ Um experimento roda o mesmo cenário contra duas versões e decide, sem IA, se a
 
 - **Quem implanta é você.** A é o alvo do cenário; B é outro container ou Deployment com a versão candidata. Sem B, é um **teste A/A** (a mesma versão dos dois lados), que mede o ruído do cenário naquele ambiente. Faça um antes do primeiro A/B.
 - **Execuções repetidas e intercaladas:** A B, B A, A B... O experimento decide a partir de 5 execuções válidas por versão e para assim que a decisão deixa de ser "inconclusivo", ou no teto (10 por versão, ajustável). Enquanto ele roda, nenhuma outra execução entra; se já houver uma rodando, ele espera a vez.
-- **Métrica principal escolhida antes:** p50, p95, p99 ou média de latência, taxa de erro (da janela estável, de todos os endpoints ou de um só) ou a nota de resiliência (cenários com falhas).
+- **Métrica principal escolhida antes:** p50, p90, p95, p99 ou média de latência, taxa de erro (da janela estável, de todos os endpoints ou de um só) ou a nota de resiliência (cenários com falhas).
 - **Regra de decisão** (pacote `internal/stats`): intervalo de 95% da diferença das medianas, por bootstrap com semente fixa, contra um limite prático (padrão: 5% da mediana de A).
   - *Sem diferença:* o intervalo inteiro cabe dentro do limite prático.
   - *Melhorou:* o intervalo exclui zero para o lado bom e o ganho passa do limite prático.
