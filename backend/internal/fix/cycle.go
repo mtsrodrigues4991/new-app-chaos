@@ -161,6 +161,14 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 
 	// As duas versões saem do mesmo pipeline: comparar a imagem que já estava implantada com uma
 	// recém-construída mediria também a diferença de build.
+	// O workflow de build pode estar noutro repositório (Code.BuildRepo), que recebe o da aplicação.
+	buildRepo, dispatchRef, source := a.Repo, a.BaseBranch, ""
+	if sc.Code.BuildRepo != "" && sc.Code.BuildRepo != a.Repo {
+		buildRepo, dispatchRef, source = sc.Code.BuildRepo, sc.Code.BuildBranch, a.Repo
+		if dispatchRef == "" {
+			dispatchRef = "main"
+		}
+	}
 	c.ImageA = fmt.Sprintf("%s:nac-base-%s", sc.Code.Image, a.Commit[:12])
 	c.ImageB = fmt.Sprintf("%s:nac-fix-%s", sc.Code.Image, a.ID)
 	for _, b := range []struct {
@@ -168,7 +176,7 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 		run        **ghpr.BuildRun
 	}{{a.Commit, c.ImageA, &c.BuildA}, {a.PR.Branch, c.ImageB, &c.BuildB}} {
 		bctx, cancel := context.WithTimeout(ctx, BuildTimeout)
-		run, err := m.Builder.BuildImage(bctx, ghpr.Build{Repo: a.Repo, Workflow: sc.Code.BuildWorkflow, DispatchRef: a.BaseBranch, Ref: b.ref, Tag: b.image[strings.LastIndex(b.image, ":")+1:]}, m.pollEvery())
+		run, err := m.Builder.BuildImage(bctx, ghpr.Build{Repo: buildRepo, Workflow: sc.Code.BuildWorkflow, DispatchRef: dispatchRef, Ref: b.ref, Tag: b.image[strings.LastIndex(b.image, ":")+1:], Source: source}, m.pollEvery())
 		cancel()
 		if run.ID != 0 {
 			*b.run = &run

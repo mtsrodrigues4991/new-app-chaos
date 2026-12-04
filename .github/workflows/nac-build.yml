@@ -1,0 +1,73 @@
+# Build das versões A e B de um alvo para o re-teste das correções (Fase 3).
+#
+# O new-app-chaos dispara este workflow (cenário: "Repositório do workflow" = este repositório)
+# para construir a imagem de uma versão do repositório da aplicação: o commit que rodou no teste
+# (A) e o branch da correção (B). A imagem vai para ghcr.io/<repo da aplicação>:<tag>.
+#
+# Por que aqui e não no repositório da aplicação: o itau-case-pix é público, e um pacote publicado
+# com o GITHUB_TOKEN de um workflow herda a visibilidade do repositório (ficaria público, sem
+# volta). O push usa o secret PR_GITHUB_TOKEN deste repositório (token clássico do dono com
+# write:packages), e o pacote nasce PRIVADO. O token nunca chega ao app nem ao agente que edita código.
+name: nac-build
+# O new-app-chaos acha a execução por este título: não mude.
+run-name: nac-build ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repositório da aplicação (dono/repo)
+        required: true
+      ref:
+        description: Commit ou branch a construir
+        required: true
+      tag:
+        description: Tag da imagem
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nac-build-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Conferir o repositório pedido
+        env:
+          REPO: ${{ inputs.repo }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # Só repositórios do mesmo dono: o token não constrói código de terceiros.
+          [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "${REPO%%/*}" == "$OWNER" ]] \
+            || { echo "::error::repositório fora do dono: $REPO"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.PR_GITHUB_TOKEN }}
+          persist-credentials: false
+      - id: meta
+        env:
+          REPO: ${{ inputs.repo }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${REPO,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.PR_GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.image }}:${{ inputs.tag }}
+          # O commit vai no rótulo da imagem; o new-app-chaos registra em cada execução.
+          labels: org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}

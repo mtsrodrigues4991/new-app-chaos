@@ -8,6 +8,13 @@
       "inicio": "2026-12-03T23:37:05Z",
       "desligar_run": "47231108387",
       "fim": "2026-12-03T23:57:58Z (az aks show: ResourceNotFound às 23:58:29Z)"
+    },
+    {
+      "sessao": "Fase 1-3",
+      "ligar_run": "47232511866",
+      "inicio": "2026-12-04T00:00:45Z",
+      "desligar_run": null,
+      "fim": null
     }
   ],
   "itens": [
@@ -38,14 +45,14 @@
     {
       "id": "fase1",
       "descricao": "Cilium, NetworkPolicy/PSS, sandbox/efêmero e teste de isolamento",
-      "passes": false,
-      "evidencia": ""
+      "passes": true,
+      "evidencia": "PR #29 mergeado (92f125f); Ligar 47232511866 ok 00:13Z; DaemonSet cilium 4/4, sem kube-proxy; scripts/etapa0-isolamento.sh 00:14-00:16Z: 0 divergências (docs/etapa0/isolamento-2026-12-04.txt)"
     },
     {
       "id": "fase2",
       "descricao": "Dockerfile + nac-build no pix, imagem privada no GHCR, pull secret",
       "passes": false,
-      "evidencia": ""
+      "evidencia": "pix PR #2 mergeado (Dockerfile USER 10001 + nac-build com NAC_GHCR_TOKEN, sem uso). Mateus pediu usar só o PR_GITHUB_TOKEN: build passa para .github/workflows/nac-build.yml deste repositório (Code.BuildRepo)."
     },
     {
       "id": "fase3",

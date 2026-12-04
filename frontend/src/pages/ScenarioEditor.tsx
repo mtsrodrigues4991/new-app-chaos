@@ -745,6 +745,16 @@ function CodeFields({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => 
           <input value={code.image ?? ''} placeholder="ex.: ghcr.io/dono/repo" onChange={(e) => setCode({ image: e.target.value })} />
         </label>
       </div>
+      <div className="row">
+        <label>
+          Repositório do workflow (opcional)
+          <input value={code.buildRepo ?? ''} placeholder="vazio = o da aplicação" onChange={(e) => setCode({ buildRepo: e.target.value })} />
+        </label>
+        <label>
+          Branch do workflow
+          <input value={code.buildBranch ?? ''} placeholder="main" onChange={(e) => setCode({ buildBranch: e.target.value })} />
+        </label>
+      </div>
     </fieldset>
   );
 }

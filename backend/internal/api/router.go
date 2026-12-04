@@ -172,6 +172,23 @@ func decodeScenario(r *http.Request) (scenario.Scenario, error) {
 			if sc.Code.Image != "" && (strings.ContainsAny(sc.Code.Image, " \t\n@") || strings.Contains(sc.Code.Image[strings.LastIndex(sc.Code.Image, "/")+1:], ":") || strings.ContainsAny(sc.Code.BuildWorkflow, " \t\n/")) {
 				return sc, errors.New("a imagem vai sem tag nem digest (ex.: ghcr.io/dono/repo) e o workflow é só o nome do arquivo (ex.: nac-build.yml)")
 			}
+			sc.Code.BuildRepo = strings.TrimSpace(sc.Code.BuildRepo)
+			sc.Code.BuildBranch = strings.TrimSpace(sc.Code.BuildBranch)
+			if sc.Code.BuildRepo != "" {
+				br, err := coderepo.NormalizeRepo(sc.Code.BuildRepo)
+				if err != nil || sc.Code.BuildWorkflow == "" {
+					return sc, errors.New("o repositório do build vai como dono/repo e só vale com o workflow de build")
+				}
+				sc.Code.BuildRepo = br
+				if br == sc.Code.Repo {
+					sc.Code.BuildRepo = "" // é o padrão
+				}
+			}
+			if sc.Code.BuildRepo == "" {
+				sc.Code.BuildBranch = ""
+			} else if sc.Code.BuildBranch == "" {
+				sc.Code.BuildBranch = "main"
+			}
 			if (sc.Code.TestImage == "") != (sc.Code.TestCommand == "") || strings.ContainsAny(sc.Code.TestImage, " \t\n") {
 				return sc, errors.New("para conferir correções, informe a imagem de build (sem espaços) e o comando de teste; ou deixe os dois vazios")
 			}

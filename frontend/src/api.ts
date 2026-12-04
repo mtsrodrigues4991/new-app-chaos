@@ -125,6 +125,9 @@ export type CodeRepo = {
   testCommand?: string;
   buildWorkflow?: string;
   image?: string;
+  // Repositório e branch do workflow de build, quando ele não está no repositório da aplicação.
+  buildRepo?: string;
+  buildBranch?: string;
 };
 
 export type SLO = { p95Ms: number; errorRatePct: number; availabilityPct: number };
