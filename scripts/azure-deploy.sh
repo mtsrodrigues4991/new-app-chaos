@@ -195,6 +195,11 @@ for n in demo pix dorigao observability; do
   done
 done
 
+if [[ " $TARGETS " == *" pix "* ]]; then
+  step "Chaves de exemplo no pix (o banco nasce vazio)"
+  scripts/pix-seed.sh pix || echo "aviso: o pix ficou sem as chaves de exemplo; rode scripts/pix-seed.sh"
+fi
+
 step "Certificado HTTPS"
 kubectl -n "$NS" wait certificate/new-app-chaos-tls --for=condition=Ready --timeout=8m \
   || echo "aviso: o certificado ainda não ficou pronto; veja kubectl -n $NS describe certificate"
