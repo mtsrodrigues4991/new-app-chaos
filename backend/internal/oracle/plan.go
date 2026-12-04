@@ -28,6 +28,9 @@ type Plan struct {
 	// Journeys são jornadas novas, só do experimento (ex.: a requisição suspeita com a
 	// conferência de que a resposta está certa). Somam-se às mantidas.
 	Journeys []scenario.Journey `json:"journeys,omitempty"`
+	// Users são usuários do alvo acrescentados ao login do cenário só para o "entrar como" dos
+	// passos (ex.: a vítima de um teste de acesso a recurso de outra pessoa). Pedem login no cenário.
+	Users []scenario.Credential `json:"users,omitempty"`
 	// Faults substituem as falhas do cenário base (vazio = nenhuma falha).
 	Faults []scenario.Fault `json:"faults,omitempty"`
 	// ProbePath é o endpoint da sonda no modo só caos; vazio = o do cenário.
@@ -67,6 +70,20 @@ func (p Plan) Apply(base scenario.Scenario) (scenario.Scenario, error) {
 	}
 	if p.ProbePath != "" {
 		sc.ProbePath = p.ProbePath
+	}
+	if len(p.Users) > 0 {
+		if base.Auth == nil {
+			return sc, errors.New("o plano acrescenta usuários, mas o cenário não tem login dos usuários virtuais")
+		}
+		a := *base.Auth
+		a.Users = append([]scenario.Credential(nil), base.Auth.Users...)
+		for _, u := range p.Users {
+			if !a.HasUser(u.Username) {
+				u.OnlyAs = true
+				a.Users = append(a.Users, u)
+			}
+		}
+		sc.Auth = &a
 	}
 	sc.Faults = append([]scenario.Fault(nil), p.Faults...)
 	for i := range sc.Faults {

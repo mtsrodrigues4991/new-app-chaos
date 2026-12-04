@@ -455,3 +455,56 @@ body.print-mode .tab-panel[hidden] { display: flex; }
 .pair.assert input.mono:not(.grow) { width: 160px; flex: none; }
 .pair.assert .grow { min-width: 120px; }
 .journeys ul.warnings, .journeys ul.wildcards { margin: 4px 0 6px; padding-left: 18px; }
+
+/* Hipóteses */
+.badge.confirmed { color: var(--accent); background: var(--accent-soft); }
+.badge.confirmed::before { background: var(--accent); }
+.badge.proposed { color: var(--text-primary); }
+.badge.proposed::before { background: var(--series-1); }
+.hyp-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 16px 0; }
+.hyp-toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); min-width: 260px; }
+.hyp-toolbar .button, .hyp-toolbar button { margin-left: auto; }
+.hyp-gen { margin-bottom: 16px; }
+.hyp-gen .card-head .icon { color: var(--accent); }
+.hyp-gen .report { margin-bottom: 8px; gap: 4px; }
+.hyp-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 12px; }
+.hyp-filters button { border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.hyp-filters button.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); }
+.hyp-filters label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); margin-left: auto; }
+.hyp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.hyp-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; min-width: 0; }
+.hyp-card.status-confirmed { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.hyp-card.status-dismissed { opacity: 0.65; }
+.hyp-card h3 { margin: 2px 0 0; font-size: 15px; }
+.hyp-card h3 a { color: var(--text-primary); text-decoration: none; }
+.hyp-card h3 a:hover { color: var(--accent); text-decoration: underline; }
+.hyp-card p { margin: 0; overflow-wrap: anywhere; }
+.hyp-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hyp-card-actions { margin-top: auto; padding-top: 8px; flex-wrap: wrap; gap: 8px; }
+.hyp-ev { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.pill.axis-performance { color: var(--series-1); }
+.pill.axis-resilience { color: var(--fault-latency); }
+.pill.axis-security { color: var(--status-critical); }
+.hyp-page > .card + .card, .hyp-page > .card + .table-card, .hyp-page > .table-card + .card { margin-top: 16px; }
+.hyp-evidence + .hyp-evidence { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.hyp-evidence p { margin: 0 0 4px; }
+.hyp-plan dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 8px; }
+.hyp-plan dt { color: var(--muted); font-size: 13px; }
+.hyp-plan dd { margin: 0; }
+.hyp-plan h3 { margin: 16px 0 6px; }
+.hyp-plan table { margin-top: 0; }
+.hyp-chip { margin-right: 6px; display: inline-block; margin-bottom: 2px; }
+.hyp-criteria { margin: 0; padding-left: 20px; }
+.hyp-criteria li { margin-bottom: 4px; font-size: 13px; }
+.hyp-journey { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 8px; background: var(--surface-2); }
+.hyp-journey ol { margin: 6px 0 0; padding-left: 20px; }
+.hyp-journey li { margin-bottom: 6px; }
+.hyp-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.hyp-results li { display: flex; gap: 6px; align-items: baseline; }
+.hyp-results li .icon { flex-shrink: 0; position: relative; top: 2px; }
+.hyp-results li.holds .icon { color: var(--status-critical); }
+.hyp-results li.fails .icon { color: var(--status-good); }
+.hyp-results li.unknown .icon { color: var(--status-warning-text); }
+.hyp-editor { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.hyp-editor h3 { margin: 0 0 6px; }
+.hyp-editor textarea { width: 100%; font-size: 12.5px; line-height: 1.5; resize: vertical; margin: 8px 0; }

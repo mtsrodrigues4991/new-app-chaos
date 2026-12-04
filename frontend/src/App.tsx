@@ -13,12 +13,14 @@ import Users from './pages/Users';
 import Experiments, { ExperimentView, NewExperiment } from './pages/Experiments';
 import Fixes, { FixView } from './pages/Fixes';
 import Gates, { GateView } from './pages/Gates';
+import Hypotheses, { HypothesisDetail } from './pages/Hypotheses';
 
 const nav: { path: string; label: string; icon: IconName }[] = [
   { path: 'alvos', label: 'Alvos', icon: 'target' },
   { path: 'cenarios', label: 'Cenários', icon: 'scenario' },
   { path: 'execucoes', label: 'Execuções', icon: 'pulse' },
   { path: 'experimentos', label: 'Experimentos', icon: 'chart' },
+  { path: 'hipoteses', label: 'Hipóteses', icon: 'bulb' },
   { path: 'correcoes', label: 'Correções', icon: 'scenario' },
   { path: 'gates', label: 'Gates', icon: 'check' },
   { path: 'configuracoes', label: 'Configurações', icon: 'settings' },
@@ -126,6 +128,8 @@ function Shell({ me }: { me: Me | null }) {
           {section === 'experimentos' && !id && <Experiments />}
           {section === 'experimentos' && id === 'novo' && <NewExperiment />}
           {section === 'experimentos' && id && id !== 'novo' && <ExperimentView id={id} />}
+          {section === 'hipoteses' && !id && <Hypotheses />}
+          {section === 'hipoteses' && id && <HypothesisDetail id={id} />}
           {section === 'correcoes' && !id && <Fixes />}
           {section === 'correcoes' && id && <FixView id={id} />}
           {section === 'gates' && !id && <Gates />}

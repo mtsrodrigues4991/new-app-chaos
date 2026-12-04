@@ -181,3 +181,22 @@ func TestDecide(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyAddsVictimUser(t *testing.T) {
+	p := Plan{Users: []scenario.Credential{{Username: "maria", Password: "maria123"}},
+		Criteria: []Criterion{{Metric: MetricP95, Scope: ScopeSteady, Op: OpGT, Value: 1}}}
+	if _, err := p.Apply(base()); err == nil {
+		t.Fatal("usuário extra sem login no cenário deveria falhar")
+	}
+	b := base()
+	b.Auth = &scenario.Auth{Users: []scenario.Credential{{Username: "carga0001", Password: "x"}},
+		Login: scenario.Step{Name: "login", Method: "POST", Path: "/login", Extract: []scenario.Extract{{Name: "token", From: scenario.FromJSON, Path: "token"}}},
+		Header: "Authorization", Value: "Bearer {{token}}"}
+	sc, err := p.Apply(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sc.Auth.Users) != 2 || !sc.Auth.Users[1].OnlyAs || len(b.Auth.Users) != 1 {
+		t.Fatalf("usuário extra errado: %+v (base %+v)", sc.Auth.Users, b.Auth.Users)
+	}
+}
