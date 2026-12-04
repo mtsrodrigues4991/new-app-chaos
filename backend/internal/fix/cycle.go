@@ -169,7 +169,9 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 			dispatchRef = "main"
 		}
 	}
-	c.ImageA = fmt.Sprintf("%s:nac-base-%s", sc.Code.Image, a.Commit[:12])
+	// A tag de A leva a tentativa: o mesmo commit reconstruído não sai com o mesmo digest, e um nó
+	// que já tinha a tag (IfNotPresent) rodaria a imagem antiga ao lado da nova (Etapa 0, ciclo 2).
+	c.ImageA = fmt.Sprintf("%s:nac-base-%s-%s", sc.Code.Image, a.Commit[:12], a.ID)
 	c.ImageB = fmt.Sprintf("%s:nac-fix-%s", sc.Code.Image, a.ID)
 	for _, b := range []struct {
 		ref, image string
