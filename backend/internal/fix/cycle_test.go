@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -145,7 +146,9 @@ func TestCycleEndsWithResultOnPRAndNothingLeft(t *testing.T) {
 	if a.Status != PROpen || c.Stage != StageDone || c.Outcome != stats.Improved || !c.Commented || !c.CleanedUp || c.ExperimentID != "exp1" {
 		t.Fatalf("ciclo: %+v", c)
 	}
-	// As duas versões saem do mesmo pipeline: A é o commit testado, B é o branch do PR.
+	// As duas versões saem do mesmo pipeline: A é o commit testado, B é o branch do PR. Os dois
+	// builds rodam ao mesmo tempo: a ordem em que chegam ao CI não importa.
+	sort.Slice(b.builds, func(i, j int) bool { return b.builds[i].Tag < b.builds[j].Tag })
 	if len(b.builds) != 2 || b.builds[0].Ref != commit || b.builds[0].Tag != "nac-base-"+commit[:12]+"-a1" || b.builds[1].Ref != "nac/fix-a1" || b.builds[1].Tag != "nac-fix-a1" || b.builds[0].DispatchRef != "master" {
 		t.Fatalf("builds: %+v", b.builds)
 	}

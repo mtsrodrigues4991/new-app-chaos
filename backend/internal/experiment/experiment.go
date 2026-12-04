@@ -205,6 +205,8 @@ type ArmRun struct {
 	Warmup bool `json:"warmup,omitempty"`
 	// Values são a métrica principal e as de guarda (ausente = não medida nesta execução).
 	Values map[string]float64 `json:"values,omitempty"`
+	// Checks são os SLOs do veredito da execução (nome → passou), como o app os mostra.
+	Checks map[string]bool `json:"checks,omitempty"`
 	// Version identifica o que rodou (imagens do alvo); Commit, quando a imagem o declara.
 	Version string `json:"version,omitempty"`
 	Commit  string `json:"commit,omitempty"`

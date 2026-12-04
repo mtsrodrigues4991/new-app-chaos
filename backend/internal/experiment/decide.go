@@ -67,8 +67,17 @@ func Measure(arm string, m Metric, d RunData) ArmRun {
 	if sc.HasChaos() && len(d.Events) < len(sc.Faults) {
 		return invalid("nem todas as falhas do cenário rodaram")
 	}
+	v := verdict.Evaluate(sc, d.Windows, d.Events)
 	if sc.HasChaos() {
-		r.Values[MetricScore] = float64(verdict.Evaluate(sc, d.Windows, d.Events).Score)
+		r.Values[MetricScore] = float64(v.Score)
+	}
+	// Os SLOs conferidos na execução (latência, erro, conferências, invariantes...): o gate de
+	// release compara quais passam em A e reprovam em B.
+	if len(v.Checks) > 0 {
+		r.Checks = map[string]bool{}
+		for _, c := range v.Checks {
+			r.Checks[c.Name] = c.Pass
+		}
 	}
 	if sc.HasLoad() {
 		s := d.Summary

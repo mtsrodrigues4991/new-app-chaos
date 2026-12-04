@@ -425,3 +425,26 @@ func TestWarmupRunsDoNotCount(t *testing.T) {
 		t.Fatal("mais de 3 execuções de aquecimento por lado deveria ser recusado")
 	}
 }
+
+// Cada execução guarda os SLOs do veredito (nome → passou): o gate de release compara A e B.
+func TestMeasureKeepsVerdictChecks(t *testing.T) {
+	sc := openScenario()
+	sc.SLO = &scenario.SLO{P95Ms: 100, ErrorRatePct: 1, ChecksPassPct: 99}
+	p95, errRate := 20.0, 0.0
+	var ws []load.Window
+	for i := range 30 {
+		ws = append(ws, load.Window{T: int64(i), RPS: 200, P95: &p95, ErrorRate: &errRate, Checks: 100, ChecksFailed: 5})
+	}
+	seg := load.Segment{Seconds: 20, Requests: 4000, RPS: 200, P95Ms: 20}
+	r := Measure(ArmA, Metric{Name: MetricP95}, RunData{Run: store.Run{ID: "r", Status: store.RunCompleted, Scenario: sc}, Windows: ws,
+		Summary: &load.Summary{OpenModel: true, Steady: seg, Overall: seg}})
+	if !r.Valid {
+		t.Fatalf("execução válida: %+v", r)
+	}
+	if !r.Checks["p95 da carga"] || !r.Checks["taxa de erro da carga"] {
+		t.Fatalf("SLOs de latência e erro passam: %v", r.Checks)
+	}
+	if pass, ok := r.Checks["conferências aprovadas"]; !ok || pass {
+		t.Fatalf("95%% das conferências aprovadas reprova o SLO de 99%%: %v", r.Checks)
+	}
+}
