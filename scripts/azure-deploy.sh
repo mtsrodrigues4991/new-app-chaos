@@ -99,6 +99,17 @@ ns "$NS"
 # injetar falhas (rbac.targetNamespaces). Fora deles o backend só lê.
 for n in $TARGET_NAMESPACES; do ns "$n"; done
 secret_env="$(mktemp)"; chmod 600 "$secret_env"; trap 'rm -f "$secret_env"' EXIT
+# Token de leitura recusado pelo GitHub (expirado ou revogado) faz o app falhar até em
+# repositório público: sem ele, o app lê os públicos e avisa nos privados.
+if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" > "$secret_env"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H @"$secret_env" https://api.github.com/rate_limit || true)
+  : > "$secret_env"
+  if [[ "$code" == 401 ]]; then
+    echo "aviso: o GitHub recusou o GITHUB_TOKEN (CODE_GITHUB_TOKEN, HTTP 401); o app segue sem ele (só repositórios públicos)"
+    GITHUB_TOKEN=""
+  fi
+fi
 {
   printf 'ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD"
   [[ -n "${ANTHROPIC_API_KEY:-}" ]] && printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY"
