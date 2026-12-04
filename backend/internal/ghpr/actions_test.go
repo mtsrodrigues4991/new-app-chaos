@@ -69,6 +69,22 @@ func TestBuildImage(t *testing.T) {
 	}
 }
 
+func TestBuildImageInAnotherRepository(t *testing.T) {
+	s, dispatched := ci(t, "success", true)
+	b := build()
+	b.Repo, b.DispatchRef, b.Source = "dono/ferramenta", "main", "dono/repo"
+	if _, err := (&Client{Token: "tok", APIBase: s.URL}).BuildImage(context.Background(), b, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if in := (*dispatched)["inputs"].(map[string]any); in["repo"] != "dono/repo" || (*dispatched)["ref"] != "main" {
+		t.Fatalf("dispatch: %+v", *dispatched)
+	}
+	b.Source = "não é repo"
+	if _, err := (&Client{Token: "tok", APIBase: s.URL}).BuildImage(context.Background(), b, time.Millisecond); err == nil {
+		t.Fatal("repositório de origem inválido tem que ser recusado")
+	}
+}
+
 func TestBuildImageFailures(t *testing.T) {
 	s, _ := ci(t, "failure", true)
 	_, err := (&Client{Token: "tok", APIBase: s.URL}).BuildImage(context.Background(), build(), time.Millisecond)

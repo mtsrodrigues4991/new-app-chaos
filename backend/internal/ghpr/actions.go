@@ -22,6 +22,9 @@ type Build struct {
 	DispatchRef string
 	Ref         string
 	Tag         string
+	// Source é o repositório da aplicação quando o workflow está em outro repositório (Repo);
+	// vai no input "repo". Vazio = o workflow constrói o próprio repositório.
+	Source string
 }
 
 var (
@@ -40,6 +43,8 @@ func (b Build) validate() error {
 		return fmt.Errorf("tag de imagem inválida: %q", b.Tag)
 	case !refRe.MatchString(b.Ref) || strings.Contains(b.Ref, "..") || !refRe.MatchString(b.DispatchRef):
 		return fmt.Errorf("referência inválida: %q", b.Ref)
+	case b.Source != "" && !repoRe.MatchString(b.Source):
+		return fmt.Errorf("repositório inválido: %q", b.Source)
 	}
 	return nil
 }
@@ -68,7 +73,11 @@ func (c *Client) BuildImage(ctx context.Context, b Build, poll time.Duration) (B
 	}
 	since := time.Now().Add(-time.Minute).UTC()
 	wf := fmt.Sprintf("/repos/%s/actions/workflows/%s", b.Repo, b.Workflow)
-	err := c.do(ctx, http.MethodPost, wf+"/dispatches", map[string]any{"ref": b.DispatchRef, "inputs": map[string]string{"ref": b.Ref, "tag": b.Tag}}, nil)
+	inputs := map[string]string{"ref": b.Ref, "tag": b.Tag}
+	if b.Source != "" {
+		inputs["repo"] = b.Source
+	}
+	err := c.do(ctx, http.MethodPost, wf+"/dispatches", map[string]any{"ref": b.DispatchRef, "inputs": inputs}, nil)
 	if err != nil {
 		var api *APIError
 		if errors.As(err, &api) && api.Status == http.StatusNotFound {

@@ -197,6 +197,12 @@ type CodeRepo struct {
 	// atual num experimento A/B; vazios = o ciclo para no PR.
 	BuildWorkflow string `json:"buildWorkflow,omitempty"`
 	Image         string `json:"image,omitempty"`
+	// BuildRepo é o repositório onde o workflow de build está, quando não é o da aplicação
+	// (ex.: o próprio new-app-chaos construindo a imagem com um token que publica pacote privado);
+	// o workflow recebe também o input "repo" com o repositório da aplicação. BuildBranch é o
+	// branch onde esse workflow está (padrão: main). Vazio = o workflow é do repositório da aplicação.
+	BuildRepo   string `json:"buildRepo,omitempty"`
+	BuildBranch string `json:"buildBranch,omitempty"`
 }
 
 // DefaultSLO são os valores sugeridos ao criar um cenário.

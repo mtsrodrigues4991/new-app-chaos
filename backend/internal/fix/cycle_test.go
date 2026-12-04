@@ -169,6 +169,23 @@ func TestCycleEndsWithResultOnPRAndNothingLeft(t *testing.T) {
 	}
 }
 
+// O workflow de build pode estar noutro repositório: é disparado lá, no branch dele, com o
+// repositório da aplicação no input "repo".
+func TestCycleBuildsInAnotherRepository(t *testing.T) {
+	sc := k8sScenario()
+	sc.Code.BuildRepo, sc.Code.BuildBranch = "dono/ferramenta", "main"
+	b := &fakeBuilder{}
+	runCycle(t, sc, b, &fakeEnvs{}, &fakeExperiments{outcome: stats.NoDifference})
+	if len(b.builds) != 2 {
+		t.Fatalf("builds: %+v", b.builds)
+	}
+	for _, x := range b.builds {
+		if x.Repo != "dono/ferramenta" || x.DispatchRef != "main" || x.Source != "dono/repo" {
+			t.Fatalf("build: %+v", x)
+		}
+	}
+}
+
 // Qualquer desfecho ruim: o PR fica sabendo que o ganho não foi medido, e nada sobra no cluster.
 func TestCycleFailuresStillCleanUpAndTellThePR(t *testing.T) {
 	for name, c := range map[string]struct {
