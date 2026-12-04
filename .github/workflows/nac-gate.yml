@@ -1,0 +1,102 @@
+# Gate de release do new-app-chaos, reutilizável por qualquer repositório (Etapa 4).
+#
+# O repositório da aplicação chama este workflow nos pull requests:
+#
+#   on: pull_request
+#   permissions: { contents: read, id-token: write }
+#   jobs:
+#     gate:
+#       uses: mtsrodrigues4991/new-app-chaos/.github/workflows/nac-gate.yml@main
+#       with:
+#         app-url: https://meu-app.exemplo.com
+#
+# O app constrói a base e a candidata do PR pelo mesmo pipeline, mede as duas em cópias recém-
+# criadas nos cenários do repositório marcados para o gate e aprova ou barra. O job falha quando
+# o gate barra (ou não decide): com "Require status checks to pass" no branch, o merge espera.
+#
+# Login sem segredo: o job pede um token OIDC ao GitHub (por isso id-token: write) e o app aceita
+# os repositórios da lista GATE_OIDC_REPOS dele.
+name: nac-gate
+
+on:
+  workflow_call:
+    inputs:
+      app-url:
+        description: Endereço do new-app-chaos
+        required: true
+        type: string
+      scenarios:
+        description: Cenários (ids ou nomes, separados por vírgula ou linha). Vazio = os marcados para o gate no app
+        required: false
+        type: string
+        default: ""
+      inconclusive:
+        description: 'Resultado inconclusivo: "block" (barra) ou "pass" (aprova)'
+        required: false
+        type: string
+        default: block
+      if-offline:
+        description: 'App fora do ar: "fail" (o job falha) ou "skip" (o job passa com um aviso; o PR não é medido)'
+        required: false
+        type: string
+        default: fail
+      timeout-minutes:
+        description: Tempo máximo do gate
+        required: false
+        type: number
+        default: 150
+      nac-ref:
+        description: Versão do CLI (branch ou tag do new-app-chaos)
+        required: false
+        type: string
+        default: main
+    outputs:
+      decision:
+        description: approved, blocked, error ou skipped
+        value: ${{ jobs.gate.outputs.decision }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  gate:
+    name: Gate de release (new-app-chaos)
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      decision: ${{ steps.gate.outputs.decision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mtsrodrigues4991/new-app-chaos
+          ref: ${{ inputs.nac-ref }}
+          path: .nac
+          persist-credentials: false
+          sparse-checkout: backend
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .nac/backend/go.mod
+          cache: false
+      - name: Compilar o CLI
+        run: cd .nac/backend && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/nac" ./cmd/nac
+      - id: gate
+        name: Comparar a candidata com a referência
+        env:
+          APP_URL: ${{ inputs.app-url }}
+          SCENARIOS: ${{ inputs.scenarios }}
+          INCONCLUSIVE: ${{ inputs.inconclusive }}
+          IF_OFFLINE: ${{ inputs.if-offline }}
+          TIMEOUT: ${{ inputs.timeout-minutes }}
+        run: |
+          set +e
+          "$RUNNER_TEMP/nac" gate --url "$APP_URL" --scenario "$SCENARIOS" --inconclusive "$INCONCLUSIVE" \
+            --if-offline "$IF_OFFLINE" --timeout "$((TIMEOUT - 5))m" | tee "$RUNNER_TEMP/gate.log"
+          code=${PIPESTATUS[0]}
+          case $code in
+            0) if grep -q 'NÃO rodou' "$RUNNER_TEMP/gate.log"; then d=skipped; else d=approved; fi ;;
+            1) d=blocked ;;
+            *) d=error ;;
+          esac
+          echo "decision=$d" >> "$GITHUB_OUTPUT"
+          exit "$code"

@@ -822,6 +822,10 @@ function CodeFields({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => 
           <input value={code.buildBranch ?? ''} placeholder="main" onChange={(e) => setCode({ buildBranch: e.target.value })} />
         </label>
       </div>
+      <label className="inline" title="Um PR deste repositório que não diz quais cenários rodar é comparado com a base em todos os marcados">
+        <input type="checkbox" checked={!!code.gate} onChange={(e) => setCode({ gate: e.target.checked || undefined })} /> Usar no gate de release
+        (o CI de um PR compara a candidata com a base neste cenário e barra se piorar ou quebrar um SLO; precisa do workflow de build)
+      </label>
     </fieldset>
   );
 }

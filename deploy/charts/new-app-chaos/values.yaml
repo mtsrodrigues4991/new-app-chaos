@@ -74,6 +74,12 @@ ephemeral:
 # Endereço público do app, para o PR apontar para a execução que o motivou (vazio = sem link).
 appUrl: ""
 
+# Gate de release: repositórios (dono/repo, separados por vírgula) cujo CI pode pedir o gate com o
+# token OIDC do GitHub Actions, sem segredo. Vazio = o CI só entra com usuário e senha.
+gate:
+  oidcRepos: ""
+  oidcAudience: ""   # vazio = new-app-chaos
+
 # Secret com ANTHROPIC_API_KEY e GITHUB_TOKEN (opcionais). O scripts/kind-up.sh cria a
 # partir do .env; o chart só referencia, para a chave nunca passar pelo values.
 secretName: new-app-chaos-secrets
