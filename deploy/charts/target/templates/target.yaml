@@ -37,6 +37,9 @@ spec:
         - name: {{ $name }}
           image: {{ required "image é obrigatório" .Values.image }}
           imagePullPolicy: {{ .Values.pullPolicy }}
+          {{- with .Values.args }}
+          args: {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - containerPort: {{ .Values.port }}
               name: app
