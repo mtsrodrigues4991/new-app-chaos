@@ -186,6 +186,10 @@ type ArmRun struct {
 	// Valid diz se a execução entra na comparação; Invalid, por que não.
 	Valid   bool   `json:"valid"`
 	Invalid string `json:"invalid,omitempty"`
+	// Saturated diz que a execução saiu da conta porque o k6 descartou requisições depois do
+	// aquecimento: todos os VUs ficaram presos esperando o alvo. Se só um dos lados faz isso,
+	// e sempre, é ele que não aguenta a carga (ver saturation em decide.go).
+	Saturated bool `json:"saturated,omitempty"`
 	// Values são a métrica principal e as de guarda (ausente = não medida nesta execução).
 	Values map[string]float64 `json:"values,omitempty"`
 	// Version identifica o que rodou (imagens do alvo); Commit, quando a imagem o declara.

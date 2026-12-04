@@ -200,6 +200,8 @@ func (m *Manager) execute(ctx context.Context, e Experiment) {
 			if Decide(e, m.noise(e)).Outcome != stats.Inconclusive {
 				break
 			}
+		} else if _, _, ok := saturation(e); ok {
+			break // um lado sempre satura o gerador e o outro nunca: já está decidido
 		}
 		// Três pares seguidos sem nenhuma execução válida: insistir só gasta tempo.
 		if pair == 2 && len(values(e.Runs, ArmA, e.Metric.Name))+len(values(e.Runs, ArmB, e.Metric.Name)) == 0 {

@@ -77,6 +77,7 @@ func Measure(arm string, m Metric, d RunData) ArmRun {
 			return invalid("a execução não tem o resumo do k6")
 		case s.SteadyDropped() > 0:
 			// Descartes só no aquecimento não contam: ele fica fora da janela medida.
+			r.Saturated = r.Invalid == ""
 			return invalid(fmt.Sprintf("o gerador não entregou a carga pedida (%d requisições descartadas depois do aquecimento)", s.SteadyDropped()))
 		case s.Steady.Requests == 0:
 			return invalid("nenhuma requisição na janela estável")
@@ -179,6 +180,14 @@ func Decide(e Experiment, aaNoise *float64) Result {
 		}
 	}
 
+	bySaturation := false
+	if !e.AA() && res.Outcome == stats.Inconclusive {
+		if o, note, ok := saturation(e); ok {
+			res.Outcome, bySaturation = o, true
+			res.Notes = append(res.Notes, note)
+		}
+	}
+
 	// Versões: cada lado tem que ter rodado uma versão só, e (num A/B) os lados têm que diferir.
 	va, vb := versionsOf(e.Runs, ArmA), versionsOf(e.Runs, ArmB)
 	changed := false
@@ -211,11 +220,34 @@ func Decide(e Experiment, aaNoise *float64) Result {
 		return res
 	}
 	res.NoisePct = aaNoise
-	if res.Outcome == stats.Improved && math.Abs(res.Primary.DiffPct) < 2**aaNoise {
+	if res.Outcome == stats.Improved && !bySaturation && math.Abs(res.Primary.DiffPct) < 2**aaNoise {
 		res.Outcome = stats.Inconclusive
 		res.Notes = append(res.Notes, fmt.Sprintf("O ganho medido (%.1f%%) é menor que duas vezes o piso de ruído do último teste A/A (%.1f%%): não dá para separá-lo do ruído.", math.Abs(res.Primary.DiffPct), *aaNoise))
 	}
 	return res
+}
+
+// saturation decide pelo gerador saturado. Uma versão tão lenta que prende todos os VUs (o k6
+// descarta requisições depois do aquecimento) tem as execuções tiradas da conta, e sem essa
+// regra o experimento terminaria "inconclusivo" justamente quando a diferença é maior. Se um
+// lado saturou o gerador em pelo menos MinRuns execuções, o outro nunca saturou e tem
+// MinRuns válidas, o lado que satura é o pior: "piorou" se for B, "melhorou" se for A.
+func saturation(e Experiment) (stats.Outcome, string, bool) {
+	sat := map[string]int{}
+	for _, r := range e.Runs {
+		if r.Saturated {
+			sat[r.Arm]++
+		}
+	}
+	na, nb := len(values(e.Runs, ArmA, e.Metric.Name)), len(values(e.Runs, ArmB, e.Metric.Name))
+	const why = "em %d execuções, %s prendeu todos os VUs e o gerador descartou requisições depois do aquecimento; %s nunca saturou o gerador e tem %d execuções válidas. %s não aguenta a carga pedida com estes VUs: a diferença é grande demais para caber na métrica"
+	switch {
+	case sat[ArmB] >= stats.MinRuns && sat[ArmA] == 0 && na >= stats.MinRuns:
+		return stats.Worsened, fmt.Sprintf("Gerador saturado só em B: "+why+".", sat[ArmB], "B", "A", na, "B"), true
+	case sat[ArmA] >= stats.MinRuns && sat[ArmB] == 0 && nb >= stats.MinRuns:
+		return stats.Improved, fmt.Sprintf("Gerador saturado só em A: "+why+", e B aguenta.", sat[ArmA], "A", "B", nb, "A"), true
+	}
+	return "", "", false
 }
 
 func versionsOf(runs []ArmRun, arm string) []string {
