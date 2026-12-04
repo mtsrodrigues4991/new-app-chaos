@@ -104,6 +104,7 @@ jobs:
           - { name: frontend, context: frontend }
           - { name: demo-api, context: examples/demo-api }
           - { name: java-agents, context: deploy/agents }
+          - { name: agent, context: deploy/sandbox }   # sandbox das correções automáticas
           - { name: pix-api, repo: mtsrodrigues4991/itau-case-pix, dockerfile: deploy/targets/pix/Dockerfile }
           - { name: svc-pedido, repo: Dorigao-LTDA/svc-pedido }
           - { name: svc-pagamento, repo: Dorigao-LTDA/svc-pagamento }
@@ -175,6 +176,8 @@ jobs:
           APP_USERS: ${{ secrets.APP_USERS }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.CODE_GITHUB_TOKEN }}
+          # Escrita (PR em rascunho, disparo do nac-build) e pull das imagens privadas do GHCR.
+          PR_GITHUB_TOKEN: ${{ secrets.PR_GITHUB_TOKEN }}
         run: |
           export TAG="${GITHUB_SHA::12}"
           scripts/azure-deploy.sh

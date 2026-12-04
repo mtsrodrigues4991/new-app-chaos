@@ -9,6 +9,9 @@ kind: Namespace
 metadata:
   name: {{ $ns }}
   labels: {{- include "nac.labels" . | nindent 4 }}
+    # Aqui roda o código de um PR: o Kubernetes recusa pod com root, privilégios ou hostPath.
+    # As cópias saem com o securityContext que esta regra exige (internal/ephemeral).
+    pod-security.kubernetes.io/enforce: restricted
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -43,6 +46,52 @@ subjects:
   - kind: ServiceAccount
     name: new-app-chaos
     namespace: {{ .Release.Namespace }}
+---
+# Rede: só o k6 e o backend do app entram nas cópias; elas só saem para o DNS do cluster e para
+# as dependências listadas em ephemeral.allowEgressTo (o banco do alvo). Nada de internet, dos
+# alvos de verdade, do Grafana ou dos metadados da nuvem. Depende de um motor de NetworkPolicy
+# (Cilium na AKS).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: new-app-chaos-ephemeral
+  namespace: {{ $ns }}
+  labels: {{- include "nac.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              new-app-chaos/role: k6
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: new-app-chaos-backend
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    {{- range .Values.ephemeral.allowEgressTo }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          podSelector:
+            matchLabels: {{- toYaml .podLabels | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: {{ .port }} }
+    {{- end }}
 ---
 # Teto: duas cópias de um alvo, com folga para um experimento por vez.
 apiVersion: v1

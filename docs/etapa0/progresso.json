@@ -1,15 +1,63 @@
 {
   "etapa": "0",
   "alvo": "mtsrodrigues4991/itau-case-pix (master)",
-  "horas_cluster": [],
+  "horas_cluster": [
+    {
+      "sessao": "Fase 0",
+      "ligar_run": "47228978226",
+      "inicio": "2026-12-03T23:37:05Z",
+      "desligar_run": "47231108387",
+      "fim": "2026-12-03T23:57:58Z (az aks show: ResourceNotFound às 23:58:29Z)"
+    }
+  ],
   "itens": [
-    {"id": "fase0-causa", "descricao": "Causa da falha do Ligar confirmada pelo log", "passes": true,
-     "evidencia": "run 47223791467 (tentativas 1 e 2): setup-helm@v4 com version latest instalou Helm v4.3.2; helm upgrade cert-manager falhou com conflito de SSA com admissionsenforcer em .webhooks[webhook.cert-manager.io].namespaceSelector"},
-    {"id": "fase0-correcao", "descricao": "Helm 3 fixo (v3.22.1) no Ligar e no CI", "passes": false, "evidencia": ""},
-    {"id": "fase0-smoke", "descricao": "Ligar ok + login + cenário curto do pix na AKS + Desligar", "passes": false, "evidencia": ""},
-    {"id": "fase1", "descricao": "Cilium, NetworkPolicy/PSS, sandbox/efêmero e teste de isolamento", "passes": false, "evidencia": ""},
-    {"id": "fase2", "descricao": "Dockerfile + nac-build no pix, imagem privada no GHCR, pull secret", "passes": false, "evidencia": ""},
-    {"id": "fase3", "descricao": "A/A + 2 ciclos A/B ponta a ponta", "passes": false, "evidencia": ""},
-    {"id": "fase4", "descricao": "Docs", "passes": false, "evidencia": ""}
+    {
+      "id": "fase0-causa",
+      "descricao": "Causa da falha do Ligar confirmada pelo log",
+      "passes": true,
+      "evidencia": "run 47223791467 (tentativas 1 e 2): setup-helm@v4 com version latest instalou Helm v4.3.2; helm upgrade cert-manager falhou com conflito de SSA com admissionsenforcer em .webhooks[webhook.cert-manager.io].namespaceSelector"
+    },
+    {
+      "id": "fase0-correcao",
+      "descricao": "Helm 3 fixo (v3.22.1) no Ligar e no CI",
+      "passes": true,
+      "evidencia": "PR #28 mergeado (362a8c9); Ligar 47228978226 sucesso (cluster 23:38-23:44Z, instalar 23:44-23:48Z)"
+    },
+    {
+      "id": "fase0-smoke",
+      "descricao": "Ligar ok + login + cenário curto do pix na AKS + Desligar",
+      "passes": true,
+      "evidencia": "login via API ok; cenário d23cc00d50822245, execução 37cdd662a04a627a no pix-api (imagem ACR sha256:eaa99b4b…): 2700 req, 0% erro, falha de latência aplicada 21.2s e revertida 35.6s, nota 100"
+    },
+    {
+      "id": "auto-down",
+      "descricao": "AUTO_DOWN=true (Desligar agendado às 2h BRT)",
+      "passes": true,
+      "evidencia": "gh variable set AUTO_DOWN true em 2026-12-03 ~23:53Z"
+    },
+    {
+      "id": "fase1",
+      "descricao": "Cilium, NetworkPolicy/PSS, sandbox/efêmero e teste de isolamento",
+      "passes": false,
+      "evidencia": ""
+    },
+    {
+      "id": "fase2",
+      "descricao": "Dockerfile + nac-build no pix, imagem privada no GHCR, pull secret",
+      "passes": false,
+      "evidencia": ""
+    },
+    {
+      "id": "fase3",
+      "descricao": "A/A + 2 ciclos A/B ponta a ponta",
+      "passes": false,
+      "evidencia": ""
+    },
+    {
+      "id": "fase4",
+      "descricao": "Docs",
+      "passes": false,
+      "evidencia": ""
+    }
   ]
 }

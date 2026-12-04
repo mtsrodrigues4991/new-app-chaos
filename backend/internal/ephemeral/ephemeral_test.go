@@ -77,6 +77,13 @@ func TestCreateCopiesAAndB(t *testing.T) {
 		if spec["serviceAccountName"] != nil || spec["automountServiceAccountToken"] != false || spec["imagePullSecrets"].([]any)[0].(map[string]any)["name"] != "ghcr" {
 			t.Errorf("%s: pod %+v", name, spec)
 		}
+		// O namespace efêmero tem Pod Security "restricted": a cópia sai sem root e sem privilégios.
+		psc := spec["securityContext"].(map[string]any)
+		csc := c["securityContext"].(map[string]any)
+		if psc["runAsNonRoot"] != true || psc["runAsUser"] == nil || psc["seccompProfile"] == nil ||
+			csc["allowPrivilegeEscalation"] != false || csc["capabilities"] == nil {
+			t.Errorf("%s: securityContext pod=%v container=%v", name, psc, csc)
+		}
 	}
 	// O alvo de verdade não foi tocado.
 	var orig map[string]any // pelo JSON, como os objetos criados pela API
@@ -156,5 +163,21 @@ func TestCreateRefusesTargetsItCannotCopy(t *testing.T) {
 	docker := scenario.Target{Container: "x", BaseURL: "http://x"}
 	if _, err := k.Create(context.Background(), "x4", docker, "a", "b"); err == nil {
 		t.Fatal("alvo no Docker não tem ambiente efêmero")
+	}
+}
+
+// Um alvo que declara root não leva root para a cópia; um usuário numérico declarado fica.
+func TestHardenKeepsDeclaredNonRootUser(t *testing.T) {
+	spec := obj{"containers": []any{map[string]any{"name": "app", "securityContext": map[string]any{"runAsUser": float64(0), "privileged": true}}}}
+	harden(spec)
+	pod := spec["securityContext"].(obj)
+	c := spec["containers"].([]any)[0].(map[string]any)["securityContext"].(map[string]any)
+	if pod["runAsUser"] != nonRootUID || c["runAsUser"] != nil || c["privileged"] != nil {
+		t.Fatalf("root: pod=%v container=%v", pod, c)
+	}
+	spec = obj{"securityContext": map[string]any{"runAsUser": float64(1000)}, "containers": []any{map[string]any{"name": "app"}}}
+	harden(spec)
+	if u := spec["securityContext"].(map[string]any)["runAsUser"]; u != float64(1000) {
+		t.Fatalf("usuário declarado: %v", u)
 	}
 }

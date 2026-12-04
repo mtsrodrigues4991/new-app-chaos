@@ -7,7 +7,9 @@
 #   ACR=<login server>  TAG=<tag das imagens>  FQDN=<host público>  PIP_NAME=<IP público>  RG=<resource group>
 #   ADMIN_PASSWORD      senha do usuário admin (ADMIN_USER, padrão mateus)
 # Opcionais: ANTHROPIC_API_KEY, GITHUB_TOKEN, APP_USERS, OBS=1 (padrão), TARGETS, ACME_EMAIL,
-#   TLS_BACKUP=<arquivo yaml do certificado guardado> para não pedir outro ao Let's Encrypt.
+#   TLS_BACKUP=<arquivo yaml do certificado guardado> para não pedir outro ao Let's Encrypt,
+#   PR_GITHUB_TOKEN (liga o sandbox das correções e o re-teste no namespace efêmero; também é a
+#   credencial de pull das imagens privadas do GHCR), GHCR_USER (padrão mtsrodrigues4991).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -101,6 +103,7 @@ secret_env="$(mktemp)"; chmod 600 "$secret_env"; trap 'rm -f "$secret_env"' EXIT
   printf 'ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD"
   [[ -n "${ANTHROPIC_API_KEY:-}" ]] && printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY"
   [[ -n "${GITHUB_TOKEN:-}" ]] && printf 'GITHUB_TOKEN=%s\n' "$GITHUB_TOKEN"
+  [[ -n "${PR_GITHUB_TOKEN:-}" ]] && printf 'PR_GITHUB_TOKEN=%s\n' "$PR_GITHUB_TOKEN"
   # APP_USERS pode ter várias linhas: no env-file vira uma linha com vírgulas.
   [[ -n "${APP_USERS:-}" ]] && printf 'APP_USERS=%s\n' "$(printf '%s' "$APP_USERS" | tr '\n' ',' | sed 's/,$//')"
 } > "$secret_env"
@@ -111,7 +114,18 @@ if [[ -n "${TLS_BACKUP:-}" && -s "$TLS_BACKUP" ]]; then
   kubectl -n "$NS" apply -f "$TLS_BACKUP" >/dev/null || echo "aviso: não consegui devolver o certificado; o cert-manager pede outro"
 fi
 
+# Correções automáticas (sandbox) e re-teste no namespace efêmero: só com o token de escrita.
+# Os dois dependem de NetworkPolicy, que o Cilium do cluster aplica.
+fix_args=()
+EPH_NS="$NS-ephemeral"
+if [[ -n "${PR_GITHUB_TOKEN:-}" ]]; then
+  fix_args=(--set sandbox.enabled=true --set sandbox.image="$ACR/new-app-chaos-agent:$TAG"
+    --set ephemeral.enabled=true --set ephemeral.pullSecret=ghcr-pull --set appUrl="https://$FQDN"
+    --set-json 'ephemeral.allowEgressTo=[{"namespace":"pix","podLabels":{"app":"pix-postgres"},"port":5432}]')
+fi
+
 helm upgrade --install new-app-chaos deploy/charts/new-app-chaos -n "$NS" \
+  "${fix_args[@]}" \
   --set buildId="$BUILD_ID" \
   --set backend.image="$ACR/new-app-chaos-backend:$TAG" --set backend.pullPolicy=IfNotPresent \
   --set frontend.image="$ACR/new-app-chaos-frontend:$TAG" --set frontend.pullPolicy=IfNotPresent \
@@ -128,6 +142,16 @@ helm upgrade --install new-app-chaos deploy/charts/new-app-chaos -n "$NS" \
   --set rbac.targetNamespaces="{${TARGET_NAMESPACES// /,}}" \
   --set guard.aiDailyLimit="${AI_DAILY_LIMIT:-60}" \
   --wait --timeout 10m >/dev/null
+
+if [[ -n "${PR_GITHUB_TOKEN:-}" ]]; then
+  # Secret de pull do GHCR (imagens privadas do nac-build) no namespace efêmero, criado pelo chart.
+  # O token vai por arquivo, nunca pela linha de comando nem pelo log.
+  auth=$(printf '%s:%s' "${GHCR_USER:-mtsrodrigues4991}" "$PR_GITHUB_TOKEN" | base64 | tr -d '\n')
+  printf '{"auths":{"ghcr.io":{"auth":"%s"}}}' "$auth" > "$secret_env"
+  kubectl -n "$EPH_NS" create secret generic ghcr-pull --type=kubernetes.io/dockerconfigjson \
+    --from-file=.dockerconfigjson="$secret_env" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  : > "$secret_env"; unset auth
+fi
 
 target() { # target <release> <namespace> [args do helm...]
   local rel=$1 n=$2; shift 2
