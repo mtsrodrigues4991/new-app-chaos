@@ -7,6 +7,10 @@ env:
   - { name: POSTGRES_USER, value: pix }
   - { name: POSTGRES_PASSWORD, value: pix }
 probe: { path: "" }
+# Cada pod do pix-api abre 40 conexões (Hikari maximum-pool-size). O re-teste das correções sobe
+# duas cópias de 2 pods ao lado do alvo, no mesmo banco: 6 x 40 = 240, acima do padrão de 100
+# ("too many clients already" derrubou a cópia B no primeiro ciclo da Etapa 0).
+args: ["-c", "max_connections=300"]
 # Volume para as falhas de IO (no cenário: volume /var/lib/postgresql/data).
 dataPath: /var/lib/postgresql/data
 persistence:
@@ -14,4 +18,4 @@ persistence:
   size: 1Gi
 resources:
   requests: { cpu: 100m, memory: 128Mi }
-  limits: { cpu: "1", memory: 512Mi }
+  limits: { cpu: "1", memory: 1Gi }
