@@ -28,6 +28,10 @@ type Step struct {
 	Path    string            `json:"path"`
 	Body    string            `json:"body,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// User faz o passo "entrar como" outro usuário de Auth.Users (pelo nome): o cabeçalho de
+	// login usa o que o login desse usuário guardou, e não o do usuário virtual. Serve para
+	// testar acesso a recurso de outra pessoa (BOLA). Vazio = o usuário do usuário virtual.
+	User string `json:"user,omitempty"`
 	// NoAuth faz o passo ir sem o cabeçalho do login dos usuários virtuais (ex.: testar 401).
 	NoAuth bool `json:"noAuth,omitempty"`
 	// Once faz o passo rodar só na primeira iteração de cada usuário virtual (ex.: login); o
@@ -248,6 +252,7 @@ func validateJourneys(js []Journey, auth *Auth) []string {
 			defined = auth.vars()
 		}
 		errs = append(errs, validateSteps(jn, j.Steps, defined)...)
+		errs = append(errs, validateUsers(jn, j.Steps, auth)...)
 	}
 	if total > MaxJourneySteps {
 		errs = append(errs, fmt.Sprintf("as jornadas somam %d passos; o limite é %d", total, MaxJourneySteps))
@@ -333,6 +338,36 @@ func validateSteps(jn string, steps []Step, initial map[string]bool) []string {
 	return errs
 }
 
+// validateUsers confere o "entrar como" dos passos: só com login e com um usuário da lista.
+func validateUsers(jn string, steps []Step, auth *Auth) []string {
+	var errs []string
+	for si, st := range steps {
+		if st.User == "" {
+			continue
+		}
+		sn := fmt.Sprintf("%s, passo %d", jn, si+1)
+		switch {
+		case auth == nil:
+			errs = append(errs, sn+": \"entrar como\" pede o login dos usuários virtuais")
+		case st.NoAuth:
+			errs = append(errs, sn+": \"entrar como\" e \"sem login\" não combinam")
+		case !auth.HasUser(st.User):
+			errs = append(errs, fmt.Sprintf("%s: o usuário %q não está na lista do login", sn, st.User))
+		}
+	}
+	return errs
+}
+
+// HasUser diz se o usuário está na lista do login.
+func (a *Auth) HasUser(name string) bool {
+	for _, u := range a.Users {
+		if u.Username == name {
+			return true
+		}
+	}
+	return false
+}
+
 func validateAssertion(name string, a Assertion) []string {
 	var errs []string
 	switch a.Source {
@@ -412,16 +447,21 @@ type Auth struct {
 	// "Bearer {{token}}").
 	Header string `json:"header"`
 	Value  string `json:"value"`
+	// UsersTotal só aparece na cópia sem senhas (Redacted), que leva só as primeiras credenciais.
+	UsersTotal int `json:"usersTotal,omitempty"`
 }
 
-// Credential é um usuário do alvo.
+// Credential é um usuário do alvo. OnlyAs: só para o "entrar como" dos passos (ex.: a vítima de
+// um teste de BOLA); não vira usuário virtual.
 type Credential struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	OnlyAs   bool   `json:"onlyAs,omitempty"`
 }
 
-// MaxAuthUsers limita as credenciais de um cenário.
-const MaxAuthUsers = 10000
+// MaxAuthUsers limita as credenciais de um cenário (o script do k6 leva todas e tem limite de
+// tamanho; 2000 credenciais curtas ocupam uns 90 KiB).
+const MaxAuthUsers = 2000
 
 // authVars são as variáveis que o login define para os passos.
 func (a *Auth) vars() map[string]bool {
@@ -440,17 +480,29 @@ func (a *Auth) vars() map[string]bool {
 
 func validateAuth(a *Auth) []string {
 	var errs []string
-	if len(a.Users) == 0 {
-		errs = append(errs, "login: informe pelo menos um usuário")
+	pool := 0
+	for _, u := range a.Users {
+		if !u.OnlyAs {
+			pool++
+		}
+	}
+	if pool == 0 {
+		errs = append(errs, "login: informe pelo menos um usuário para os usuários virtuais")
 	}
 	if len(a.Users) > MaxAuthUsers {
 		errs = append(errs, fmt.Sprintf("login: no máximo %d usuários", MaxAuthUsers))
 	}
+	seen := map[string]bool{}
 	for i, u := range a.Users {
 		if strings.TrimSpace(u.Username) == "" {
 			errs = append(errs, fmt.Sprintf("login: o usuário %d está sem nome", i+1))
 			break
 		}
+		if seen[u.Username] {
+			errs = append(errs, fmt.Sprintf("login: o usuário %q aparece duas vezes", u.Username))
+			break
+		}
+		seen[u.Username] = true
 	}
 	if strings.TrimSpace(a.Header) == "" || strings.ContainsAny(a.Header, " :\t\n") {
 		errs = append(errs, "login: informe o nome do cabeçalho (ex.: Authorization)")
@@ -472,4 +524,26 @@ func validateAuth(a *Auth) []string {
 		}
 	}
 	return errs
+}
+
+// Redacted devolve uma cópia do cenário para mostrar fora do app (ex.: para a IA): sem as senhas
+// do login e com só as primeiras credenciais da lista (o total vai em UsersTotal).
+func (s Scenario) Redacted() Scenario {
+	if s.Auth == nil {
+		return s
+	}
+	a := *s.Auth
+	const keep = 5
+	a.UsersTotal = len(a.Users)
+	n := min(keep, len(a.Users))
+	a.Users = make([]Credential, n)
+	for i := range n {
+		c := s.Auth.Users[i]
+		if c.Password != "" {
+			c.Password = "***"
+		}
+		a.Users[i] = c
+	}
+	s.Auth = &a
+	return s
 }

@@ -986,6 +986,13 @@ function Measurement({ run }: { run: RunDetail }) {
         </p>
       )}
       {s?.checks && <ChecksTable c={s.checks} />}
+      {s?.login && (
+        <p className={`small${s.login.failed > 0 ? ' error' : ''}`} style={{ padding: '0 20px 16px' }}>
+          <strong>Login dos usuários virtuais:</strong> {n(s.login.requests)} login{s.login.requests === 1 ? '' : 's'}
+          {s.login.failed > 0 ? `, ${n(s.login.failed)} com falha (o usuário virtual tenta de novo na iteração seguinte)` : ', nenhum com falha'}. Os logins
+          não entram nos números dos passos.
+        </p>
+      )}
     </div>
   );
 }

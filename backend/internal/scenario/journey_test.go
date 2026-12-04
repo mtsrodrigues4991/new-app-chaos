@@ -62,3 +62,70 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+func authOK() *Auth {
+	return &Auth{
+		Users: []Credential{{Username: "carga0001", Password: "carga123"}, {Username: "maria", Password: "maria123", OnlyAs: true}},
+		Login: Step{Method: "POST", Path: "/login", Body: `{"usuario":"{{usuario}}","senha":"{{senha}}"}`,
+			Extract: []Extract{{Name: "token", From: FromJSON, Path: "token"}, {Name: "conta", From: FromJSON, Path: "contas[0].numeroConta"}},
+			Asserts: []Assertion{{Source: AssertStatus, Op: OpEquals, Value: "200"}}},
+		Header: "Authorization", Value: "Bearer {{token}}",
+	}
+}
+
+// Com o login dos usuários virtuais, os passos usam o que o login guardou; "entrar como" pede um
+// usuário da lista e não combina com "sem login".
+func TestValidateAuth(t *testing.T) {
+	steps := []Step{
+		{Name: "minhas", Method: "GET", Path: "/contas/{{conta}}/chaves"},
+		{Name: "bola", Method: "GET", Path: "/contas/{{conta}}/chaves", User: "maria", Asserts: []Assertion{{Source: AssertStatus, Op: OpEquals, Value: "403"}}},
+		{Name: "anônimo", Method: "GET", Path: "/chaves", NoAuth: true, Asserts: []Assertion{{Source: AssertStatus, Op: OpEquals, Value: "401"}}},
+	}
+	sc := journeyScenario(Journey{Name: "j", Weight: 1, Steps: steps})
+	sc.Auth = authOK()
+	if err := sc.Validate(); err != nil {
+		t.Fatalf("esperava válido: %v", err)
+	}
+	// Sem o login, {{conta}} não existe e "entrar como" não tem de quem.
+	sc.Auth = nil
+	err := sc.Validate()
+	if err == nil || !strings.Contains(err.Error(), "{{conta}} não foi definida antes") || !strings.Contains(err.Error(), `"entrar como" pede o login`) {
+		t.Fatalf("esperava erros sem login: %v", err)
+	}
+
+	bad := authOK()
+	bad.Users = []Credential{{Username: "maria", OnlyAs: true}, {Username: "maria", OnlyAs: true}}
+	bad.Header = "Auth orization"
+	bad.Login.Extract = nil
+	bad.Value = "Bearer {{jwt}}"
+	sc = journeyScenario(Journey{Name: "j", Weight: 1, Steps: []Step{
+		{Method: "GET", Path: "/a", User: "ninguem"},
+		{Method: "GET", Path: "/b", User: "maria", NoAuth: true},
+	}})
+	sc.Auth = bad
+	err = sc.Validate()
+	if err == nil {
+		t.Fatal("esperava erros")
+	}
+	for _, want := range []string{"pelo menos um usuário para os usuários virtuais", "aparece duas vezes", "nome do cabeçalho", "guarde pelo menos o token", "{{jwt}}, que o login não guarda",
+		`o usuário "ninguem" não está na lista`, `"entrar como" e "sem login" não combinam`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("faltou o erro %q em: %v", want, err)
+		}
+	}
+}
+
+func TestRedacted(t *testing.T) {
+	sc := journeyScenario()
+	sc.Auth = authOK()
+	for i := range 10 {
+		sc.Auth.Users = append(sc.Auth.Users, Credential{Username: "carga" + string(rune('a'+i)), Password: "x"})
+	}
+	r := sc.Redacted()
+	if r.Auth.UsersTotal != 12 || len(r.Auth.Users) != 5 || r.Auth.Users[0].Password != "***" || r.Auth.Users[1].OnlyAs != true {
+		t.Fatalf("cópia sem senhas: %+v", r.Auth)
+	}
+	if sc.Auth.Users[0].Password != "carga123" || len(sc.Auth.Users) != 12 || sc.Auth.UsersTotal != 0 {
+		t.Fatalf("o original não pode mudar: %+v", sc.Auth)
+	}
+}

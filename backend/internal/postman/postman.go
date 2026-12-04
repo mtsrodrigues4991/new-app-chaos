@@ -595,6 +595,9 @@ func (im *importer) path(name string, u json.RawMessage) string {
 var (
 	userVarRe = regexp.MustCompile(`(?i)^(usuario|user(name)?|login|email|e-?mail)$`)
 	passVarRe = regexp.MustCompile(`(?i)^(senha|pass(word)?|pwd)$`)
+	// Variáveis de outro usuário: usuarioOutro, senha_joao, userB...
+	otherUserRe = regexp.MustCompile(`(?i)^(usuario|user(name)?|login|e-?mail)[_-]?[a-z0-9]+$`)
+	otherPassRe = regexp.MustCompile(`(?i)^(senha|pass(word)?|pwd)[_-]?[a-z0-9]+$`)
 )
 
 // auth acha o login dos usuários virtuais: o passo "só uma vez" que guarda o token usado na
@@ -669,6 +672,7 @@ func (im *importer) auth(all []*raw) *scenario.Auth {
 		im.authVars[e.Name] = true
 	}
 	im.skip[login.idx] = true
+	im.otherLogins(all, login, a)
 	for _, r := range all {
 		if r.collAuth && r.step.Headers["Authorization"] == a.Value {
 			delete(r.step.Headers, "Authorization")
@@ -681,4 +685,69 @@ func (im *importer) auth(all []*raw) *scenario.Auth {
 		}
 	}
 	return a
+}
+
+// otherLogins transforma o login de outro usuário (mesma requisição do login, só uma vez, com
+// usuário e senha fixos, guardando outro token) em "entrar como": o usuário entra na lista só
+// para isso, e os passos que mandavam "Bearer {{outroToken}}" passam a entrar como ele.
+func (im *importer) otherLogins(all []*raw, login *raw, a *scenario.Auth) {
+	for _, r := range all {
+		if r == login || !r.step.Once || r.step.Method != login.step.Method || r.step.Path != login.step.Path || len(r.step.Extract) != 1 {
+			continue
+		}
+		tok := r.step.Extract[0].Name
+		value := "Bearer {{" + tok + "}}"
+		set := map[string]string{}
+		for _, v := range r.step.Set {
+			set[v.Name] = v.Value
+		}
+		fixed := func(name string) string {
+			v, ok := set[name]
+			if !ok {
+				v = im.staticVar[name]
+			}
+			if strings.Contains(v, "{{") {
+				return ""
+			}
+			return v
+		}
+		user, pass := "", ""
+		for _, u := range r.uses {
+			switch {
+			case (userVarRe.MatchString(u) || otherUserRe.MatchString(u)) && user == "":
+				user = fixed(u)
+			case (passVarRe.MatchString(u) || otherPassRe.MatchString(u)) && pass == "":
+				pass = fixed(u)
+			}
+		}
+		if user == "" {
+			im.warn(r.step.Name, "login de outro usuário sem usuário fixo; ficou como passo comum")
+			continue
+		}
+		if !a.HasUser(user) {
+			a.Users = append(a.Users, scenario.Credential{Username: user, Password: pass, OnlyAs: true})
+		}
+		used := false
+		for _, c := range all {
+			if c.step.Headers["Authorization"] != value {
+				continue
+			}
+			delete(c.step.Headers, "Authorization")
+			if len(c.step.Headers) == 0 {
+				c.step.Headers = nil
+			}
+			c.step.User = user
+			uses := c.uses[:0]
+			for _, u := range c.uses {
+				if u != tok {
+					uses = append(uses, u)
+				}
+			}
+			c.uses = uses
+			used = true
+		}
+		if used {
+			im.skip[r.idx] = true
+		}
+	}
 }

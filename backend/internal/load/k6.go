@@ -98,7 +98,7 @@ func Script(s scenario.Scenario) (string, error) {
 			return "", err
 		}
 		fmt.Fprintf(&b, journeyJS, data, len(s.Requests()), MaxMeasuredEndpoints, len(s.Assertions()), MaxMeasuredAssertions)
-		return b.String(), nil
+		return checkSize(b.String())
 	}
 	eps := make([]scenario.Endpoint, len(s.Endpoints))
 	for i, e := range s.Endpoints {
@@ -113,7 +113,18 @@ func Script(s scenario.Scenario) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(&b, endpointJS, endpointsJSON, MaxMeasuredEndpoints)
-	return b.String(), nil
+	return checkSize(b.String())
+}
+
+// MaxScriptBytes: o script vai para o k6 numa variável de ambiente (K6_SCRIPT), e o Linux não
+// aceita uma variável com mais de 128 KiB (MAX_ARG_STRLEN).
+const MaxScriptBytes = 120 << 10
+
+func checkSize(js string) (string, error) {
+	if len(js) > MaxScriptBytes {
+		return "", fmt.Errorf("o cenário ficou grande demais para o k6 (%d KiB, limite %d KiB): diminua a lista de usuários do login ou os passos das jornadas", len(js)>>10, MaxScriptBytes>>10)
+	}
+	return js, nil
 }
 
 // jsStep é um passo de jornada no formato que o script usa.
@@ -270,7 +281,7 @@ export default function () {
   const e = ENDPOINTS[i];
   ensureLogin();
   const headers = Object.assign({}, e.headers || {});
-  const sent = withAuth(headers, false);
+  const sent = withAuth(headers, false, '');
   const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
   const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: headers, timeout: TIMEOUT });
   const s = res.status;
@@ -374,9 +385,12 @@ function statusOK(s, expected) {
     return it.endsWith('xx') ? Math.floor(s / 100) === Number(it[0]) : s === Number(it);
   });
 }
-for (const j of JOURNEYS) for (const st of j.steps) for (const a of st.asserts) {
-  if (a.op === 'matches' && (a.value || '').indexOf('{{') < 0) a.re = new RegExp(a.value || '');
+function compileAsserts(steps) {
+  for (const st of steps) for (const a of (st.asserts || [])) {
+    if (a.op === 'matches' && (a.value || '').indexOf('{{') < 0) a.re = new RegExp(a.value || '');
+  }
 }
+if (AUTH) compileAsserts([AUTH.login]);
 function evaluate(a, res, body, vars) {
   const expected = render(a.value || '', vars);
   const re = a.op === 'matches' ? (a.re || new RegExp(expected)) : null;
@@ -404,9 +418,9 @@ function extract(e, res, body) {
 const loginReqs = new Counter('login_reqs');
 const loginFail = new Counter('login_fail');
 let authVars = null; // o que o login do usuário virtual guardou (nulo = fazer login)
+let asVars = {};     // "entrar como": o que o login de cada outro usuário guardou
 
-function doLogin() {
-  const u = AUTH.users[(exec.vu.idInTest - 1) % AUTH.users.length];
+function doLogin(u) {
   const vars = { usuario: u.username, senha: u.password };
   const st = AUTH.login;
   for (const d of st.set) vars[d.name] = render(d.value, vars);
@@ -432,23 +446,41 @@ function doLogin() {
 }
 
 // ensureLogin faz o login quando o usuário virtual ainda não tem token (ou perdeu com um 401).
+// Os usuários marcados "só para entrar como" não viram usuário virtual.
+const POOL = AUTH ? AUTH.users.filter((u) => !u.onlyAs) : [];
 function ensureLogin() {
-  if (AUTH && authVars === null) authVars = doLogin();
+  if (AUTH && authVars === null) authVars = doLogin(POOL[(exec.vu.idInTest - 1) % POOL.length]);
+}
+
+// scopeFor devolve as variáveis do login que valem para o cabeçalho do passo: as do usuário
+// virtual, ou as do usuário de "entrar como" (login feito uma vez e guardado).
+function scopeFor(user) {
+  if (!user) return authVars;
+  if (!(user in asVars) || asVars[user] === null) {
+    const u = AUTH.users.find((x) => x.username === user);
+    asVars[user] = u ? doLogin(u) : null;
+  }
+  return asVars[user];
 }
 
 // withAuth põe o cabeçalho do login, se o passo não tem o próprio e não pediu para ir sem.
-function withAuth(headers, noAuth) {
-  if (!AUTH || noAuth || authVars === null) return false;
+// Devolve quem foi usado ('' = o usuário virtual) ou null se não mandou.
+function withAuth(headers, noAuth, user) {
+  if (!AUTH || noAuth) return null;
+  const scope = scopeFor(user);
+  if (scope === null) return null;
   const h = AUTH.header.toLowerCase();
-  for (const k in headers) if (k.toLowerCase() === h) return false;
-  headers[AUTH.header] = render(AUTH.value, authVars);
-  return true;
+  for (const k in headers) if (k.toLowerCase() === h) return null;
+  headers[AUTH.header] = render(AUTH.value, scope);
+  return user || '';
 }
 
 // afterAuth esquece o token depois de um 401 numa requisição que o levou: o próximo passo
 // faz o login de novo (token vencido ou sessão derrubada).
 function afterAuth(sent, status) {
-  if (sent && status === 401) authVars = null;
+  if (sent === null || status !== 401) return;
+  if (sent === '') authVars = null;
+  else asVars[sent] = null;
 }
 `
 
@@ -456,6 +488,7 @@ function afterAuth(sent, status) {
 // conferências, limite de conferências com contagem própria.
 const journeyJS = `
 const JOURNEYS = %s;
+for (const j of JOURNEYS) compileAsserts(j.steps);
 const TOTAL_WEIGHT = JOURNEYS.reduce((acc, j) => acc + j.weight, 0);
 const EP = measured(%d, %d);
 const ASSERTED = Math.min(%d, %d);
@@ -494,7 +527,7 @@ export default function () {
     }
     const headers = {};
     for (const k in st.headers) headers[k] = render(st.headers[k], vars);
-    const sent = withAuth(headers, st.noAuth);
+    const sent = withAuth(headers, st.noAuth, st.user);
     const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
     const res = http.request(st.method, BASE_URL + render(st.path, vars), st.body ? render(st.body, vars) : null,
       { headers: headers, timeout: TIMEOUT, responseType: st.needBody ? 'text' : 'none' });

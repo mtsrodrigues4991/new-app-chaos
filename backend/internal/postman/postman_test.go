@@ -55,12 +55,12 @@ func step(t *testing.T, j scenario.Journey, prefix string) scenario.Step {
 // corpo viram regras. O que não dá para traduzir vira aviso, sem impedir a importação.
 func TestImportPix(t *testing.T) {
 	r := importFile(t, "testdata/pix.postman_collection.json")
-	valid(t, r.Journeys)
-	if r.Stats.Requests != 34 || r.Stats.Journeys != 6 || r.Stats.Steps != 39 || r.Stats.Assertions != 75 {
+	validAuth(t, r)
+	if r.Stats.Requests != 45 || r.Stats.Journeys != 7 || r.Stats.Steps != 49 || r.Stats.Assertions != 89 {
 		t.Fatalf("contagem inesperada: %+v", r.Stats)
 	}
-	if len(r.Warnings) != 3 {
-		t.Fatalf("esperava 3 avisos (template literal e o if/else do limite), veio %d: %v", len(r.Warnings), r.Warnings)
+	if len(r.Warnings) != 4 {
+		t.Fatalf("esperava 4 avisos (contas.length, template literal e o if/else do limite), veio %d: %v", len(r.Warnings), r.Warnings)
 	}
 	byName := map[string]scenario.Journey{}
 	for _, j := range r.Journeys {
@@ -112,6 +112,31 @@ func TestImportPix(t *testing.T) {
 	// A jornada de erros de inclusão traz o 1.2 (o e-mail que 5.1 tenta duplicar).
 	if e := byName["05 - Cenários de erro: inclusão"]; !strings.HasPrefix(e.Steps[0].Name, "1.2") {
 		t.Fatalf("5.1 depende do 1.2: %v", names(e))
+	}
+
+	// O login da maria vira o login dos usuários virtuais; o do joao, um usuário só para "entrar como".
+	a := r.Auth
+	if a == nil || len(a.Users) != 2 || a.Users[0] != (scenario.Credential{Username: "maria", Password: "maria123"}) ||
+		a.Users[1] != (scenario.Credential{Username: "joao", Password: "joao123", OnlyAs: true}) || a.Value != "Bearer {{token}}" {
+		t.Fatalf("login: %+v", a)
+	}
+	sec := byName["07 - Login e dono por recurso"]
+	if !strings.HasPrefix(sec.Steps[0].Name, "1.3") {
+		t.Fatalf("o login do joao sai da jornada; ela começa pelo cadastro da chave: %v", names(sec))
+	}
+	if st := step(t, sec, "7.1"); !st.NoAuth || st.User != "" {
+		t.Fatalf("sem token: %+v", st)
+	}
+	if st := step(t, sec, "7.2"); st.Headers["Authorization"] != "Bearer nao.e.um.token" {
+		t.Fatalf("token inválido mantém o próprio cabeçalho: %+v", st)
+	}
+	for _, p := range []string{"7.5", "7.6", "7.7", "7.8", "7.9"} {
+		if st := step(t, sec, p); st.User != "joao" || st.Headers["Authorization"] != "" {
+			t.Fatalf("%s deveria entrar como joao: %+v", p, st)
+		}
+	}
+	if st := step(t, sec, "7.10"); st.User != "" || st.NoAuth {
+		t.Fatalf("7.10 é a própria maria: %+v", st)
 	}
 }
 

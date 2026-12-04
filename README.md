@@ -24,7 +24,7 @@ e uma análise da IA dizendo o que quebrou, por quê e onde corrigir no código.
 
 | | |
 |---|---|
-| 📈 **Carga** | Monte os endpoints, ou jornadas com passos em sequência, dados gerados e conferências da resposta (importe a collection do Postman), e o perfil (rampa, patamar, pico), em usuários virtuais ou em requisições por segundo fixas. O k6 roda e os gráficos aparecem ao vivo: latência p50/p95/p99, RPS, erros, CPU e memória do alvo. |
+| 📈 **Carga** | Monte os endpoints, ou jornadas com passos em sequência, login dos usuários virtuais, dados gerados e conferências da resposta (importe a collection do Postman), e o perfil (rampa, patamar, pico), em usuários virtuais ou em requisições por segundo fixas. O k6 roda e os gráficos aparecem ao vivo: latência p50/p95/p99, RPS, erros, CPU e memória do alvo. |
 | 💥 **Caos** | Arraste falhas numa linha do tempo: latência, perda de pacotes, CPU, memória e kill. No Kubernetes também falhas de disco, DNS e HTTP, inclusive em dependências como o Postgres. |
 | 🎯 **Veredito** | SLOs editáveis e uma nota de resiliência de 0 a 100 (inspirada no Resiliency Score do krkn), sem IA e reproduzível. |
 | 🤖 **IA** | Relatório sob demanda com ponto de quebra, causas e correções que apontam arquivo e linha do seu repositório. Compara com uma execução de referência e tem chat por execução. |
@@ -245,6 +245,7 @@ docs/                especificação e funcionalidades
 - **Etapa 0, o ciclo na nuvem:** AKS com Cilium aplicando a rede do sandbox e do namespace efêmero (teste de isolamento com controle positivo), imagens do alvo privadas no GHCR e o ciclo rodando na AKS com o itau-case-pix. Resultado em [docs/etapa0/](docs/etapa0/).
 
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
+- **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
 
 ### 📋 Backlog
 
