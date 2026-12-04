@@ -30,6 +30,15 @@ func valid(t *testing.T, js []scenario.Journey) {
 	}
 }
 
+func validAuth(t *testing.T, r *Result) {
+	t.Helper()
+	sc := scenario.Scenario{Name: "x", Target: scenario.Target{Container: "c", BaseURL: "http://x"}, Journeys: r.Journeys, Auth: r.Auth,
+		Profile: scenario.Profile{Type: scenario.ProfileRamp, VUs: 1, DurationSeconds: 10}}
+	if err := sc.Validate(); err != nil {
+		t.Fatalf("importação não passa na validação: %v", err)
+	}
+}
+
 func step(t *testing.T, j scenario.Journey, prefix string) scenario.Step {
 	t.Helper()
 	for _, s := range j.Steps {
@@ -139,21 +148,21 @@ func TestImportBearerLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	valid(t, r.Journeys)
-	itens := r.Journeys[1]
-	if len(itens.Steps) != 2 || !itens.Steps[0].Once || itens.Steps[0].Name != "Login" {
-		t.Fatalf("o login deveria abrir a jornada e rodar uma vez: %+v", itens.Steps)
+	validAuth(t, r)
+	if r.Auth == nil || len(r.Journeys) != 1 {
+		t.Fatalf("o login da collection deveria virar o login dos usuários virtuais: %+v", r)
 	}
-	login := itens.Steps[0]
-	if login.Headers["Authorization"] != "" || len(login.Set) != 1 || login.Set[0] != (scenario.VarDef{Name: "usuario", Value: "maria"}) {
-		t.Fatalf("login: %+v", login)
+	a := r.Auth
+	if a.Header != "Authorization" || a.Value != "Bearer {{token}}" || len(a.Users) != 1 || a.Users[0].Username != "maria" ||
+		a.Login.Path != "/api/v1/auth/login" || a.Login.Body != `{"usuario":"{{usuario}}"}` || a.Login.Once || len(a.Login.Set) != 0 {
+		t.Fatalf("login: %+v", a)
 	}
-	if login.Extract[0] != (scenario.Extract{Name: "token", From: scenario.FromJSON, Path: "token"}) {
-		t.Fatalf("token: %+v", login.Extract)
+	if a.Login.Extract[0] != (scenario.Extract{Name: "token", From: scenario.FromJSON, Path: "token"}) {
+		t.Fatalf("token: %+v", a.Login.Extract)
 	}
-	list := itens.Steps[1]
-	if list.Headers["Authorization"] != "Bearer {{token}}" || list.Path != "/itens?pagina={{$randomInt}}" || list.Headers["X-Desligado"] != "" {
-		t.Fatalf("listar: %+v", list)
+	list := r.Journeys[0].Steps[0]
+	if len(r.Journeys[0].Steps) != 1 || list.Headers["Authorization"] != "" || list.Path != "/itens?pagina={{$randomInt}}" || list.Headers["X-Desligado"] != "" {
+		t.Fatalf("listar (o cabeçalho fica com o login do cenário): %+v", list)
 	}
 	var got []string
 	for _, a := range list.Asserts {

@@ -644,12 +644,17 @@ func (im *importer) auth(all []*raw) *scenario.Auth {
 			passVar = u
 		}
 	}
-	if userVar == "" || passVar == "" {
-		im.warn(st.Name, "não achei as variáveis de usuário e senha do login; ajuste o corpo do login para usar {{usuario}} e {{senha}}")
+	if userVar == "" {
+		im.warn(st.Name, "não achei a variável de usuário do login; ajuste o corpo do login para usar {{usuario}} e {{senha}} e informe os usuários")
 	} else {
-		st.Body = strings.NewReplacer("{{"+userVar+"}}", "{{usuario}}", "{{"+passVar+"}}", "{{senha}}").Replace(st.Body)
+		pairs := []string{"{{" + userVar + "}}", "{{usuario}}"}
+		if passVar != "" {
+			pairs = append(pairs, "{{"+passVar+"}}", "{{senha}}")
+			im.authVars[passVar] = true
+		}
+		st.Body = strings.NewReplacer(pairs...).Replace(st.Body)
 		a.Users = []scenario.Credential{{Username: im.staticVar[userVar], Password: im.staticVar[passVar]}}
-		im.authVars[userVar], im.authVars[passVar] = true, true
+		im.authVars[userVar] = true
 	}
 	var set []scenario.VarDef
 	for _, v := range st.Set {
