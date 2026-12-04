@@ -27,6 +27,9 @@ type Summary struct {
 	// DroppedIterations são as requisições que o k6 deixou de disparar por falta de VU livre
 	// (modelo aberto). Acima de zero, a carga entregue foi menor que a pedida.
 	DroppedIterations int `json:"droppedIterations,omitempty"`
+	// DroppedInWarmup são as descartadas ainda no aquecimento, que fica fora da janela estável.
+	// Elas não mudam a carga medida (é comum no começo, com o alvo ainda frio).
+	DroppedInWarmup int `json:"droppedInWarmup,omitempty"`
 	// Warnings dizem por que a execução não serve para comparação (vazio = serve).
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -59,7 +62,31 @@ type Totals struct {
 	trend []string
 	// ElapsedSeconds vai do início do teste no k6 até este acumulado.
 	ElapsedSeconds float64
+	// dropped é o acumulado de dropped_iterations a cada evento "cumulative", em ordem.
+	dropped []droppedPoint
 }
+
+type droppedPoint struct {
+	elapsed float64
+	count   float64
+}
+
+// droppedUntil devolve quantas iterações o k6 tinha descartado até sec segundos de teste
+// (o último acumulado publicado até lá). Um descarte entre esse acumulado e sec conta como
+// depois de sec: na dúvida, a execução fica de fora da comparação.
+func (t *Totals) droppedUntil(sec float64) float64 {
+	n := 0.0
+	for _, p := range t.dropped {
+		if p.elapsed > sec {
+			break
+		}
+		n = p.count
+	}
+	return n
+}
+
+// SteadyDropped são as descartadas depois do aquecimento, as que mudam a carga medida.
+func (s Summary) SteadyDropped() int { return max(0, s.DroppedIterations-s.DroppedInWarmup) }
 
 func (t *Totals) at(metric string, i int) float64 {
 	if v := t.by[metric]; i >= 0 && i < len(v) {
@@ -120,10 +147,18 @@ func (t *Totals) Summary(sc scenario.Scenario) Summary {
 	}
 
 	out.DroppedIterations = int(math.Round(t.at(metricDropped, 0)))
-	if out.DroppedIterations > 0 {
+	if out.DroppedIterations > 0 && p.WarmupSeconds > 0 {
+		out.DroppedInWarmup = min(out.DroppedIterations, int(math.Round(t.droppedUntil(float64(p.WarmupSeconds)))))
+	}
+	switch steady := out.SteadyDropped(); {
+	case steady > 0:
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"o gerador não deu conta da taxa pedida: %d requisições deixaram de ser disparadas por falta de VU livre. A carga entregue foi menor que a pedida; aumente os VUs pré-alocados (hoje %d) e rode de novo antes de comparar.",
-			out.DroppedIterations, p.VUs))
+			"o gerador não deu conta da taxa pedida: %d requisições deixaram de ser disparadas por falta de VU livre (%d depois do aquecimento). A carga entregue foi menor que a pedida; aumente os VUs pré-alocados (hoje %d) e rode de novo antes de comparar. Se o alvo trava durante uma falha, cada requisição presa segura um VU até o timeout: são precisos cerca de taxa × timeout VUs.",
+			out.DroppedIterations, steady, p.VUs))
+	case out.DroppedIterations > 0:
+		out.Warnings = append(out.Warnings, fmt.Sprintf(
+			"%d requisições deixaram de ser disparadas no aquecimento, com o alvo ainda frio; a janela estável recebeu a carga pedida e a execução serve para comparar.",
+			out.DroppedIterations))
 	}
 	if !out.OpenModel {
 		out.Warnings = append(out.Warnings, "carga em VUs (modelo fechado): a vazão muda quando a latência muda. Para comparar duas versões da aplicação, use a carga por taxa de chegada.")
