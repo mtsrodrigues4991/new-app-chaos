@@ -95,3 +95,16 @@ func TestDeterministic(t *testing.T) {
 		t.Fatal("o bootstrap tem que ser reproduzível")
 	}
 }
+
+// Caso real da Etapa 0b (experimento 80b37a6af61af192): B era uma cópia idêntica de A, e a
+// primeira execução de B pegou a falha de latência num estado lento (91,77 ms contra ~61,3).
+// A diferença das medianas foi 0,11 ms (0,18%), muito abaixo do limite prático de 5%. Antes,
+// bastava o intervalo excluir zero para sair "piorou"; agora a piora precisa passar do limite.
+func TestTinyWorseningIsNotWorsened(t *testing.T) {
+	a := []float64{61.3, 61.28, 61.3, 61.35, 61.28, 61.34}
+	b := []float64{91.77, 61.47, 61.41, 61.35, 61.31}
+	c := Compare(a, b, LowerIsBetter, Margin{Pct: 5, Abs: 0.5})
+	if c.Outcome != Inconclusive || c.Why != "há piora, mas menor que o limite prático" {
+		t.Fatalf("piora de 0,18%% não pode condenar a versão: %+v", c)
+	}
+}
