@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { api, ChecksSummary, grafanaExploreUrl, Fault, FaultEvent, FaultResult, FaultState, Grade, LiveEvent, profilePeak, Run, RunDetail, RunStatus, Segment, targetName, targetPlatform, Verdict, Window } from '../api';
 import AIPanel from '../components/AIPanel';
+import InvariantsPanel from '../components/Invariants';
 import { faultMeta, faultSummary } from '../faults';
 import { modeLabel, profileLabel } from './ScenarioEditor';
 
@@ -263,6 +264,7 @@ export default function RunView({ id }: { id: string }) {
       </div>
       <Panel id="resumo" current={current}>
         {run.verdict && <VerdictPanel run={run} onReference={(referenceRunId) => setRun({ ...run, referenceRunId })} onAI={() => setTab('ia')} />}
+        {run.verdict?.invariants && run.verdict.invariants.length > 0 && <InvariantsPanel invariants={run.verdict.invariants} />}
         {bs.length > 0 && <FaultList bands={bs} verdict={run.verdict} />}
         {finished && <Measurement run={run} />}
         {!run.verdict && bs.length === 0 && <p className="muted">{finished ? 'Esta execução não tem veredito nem falhas.' : 'O veredito aparece quando a execução terminar.'}</p>}
@@ -352,6 +354,7 @@ function Summary({ windows }: { windows: Window[] }) {
           spark={series((w) => (w.checks ? (w.checksFailed ?? 0) / w.checks : null))}
         />
       )}
+      <InvariantTile windows={windows} />
       {s.stalled > 0 && <Tile label="Sem resposta" value={`${s.stalled} s`} hint="usuários ativos e nada respondeu" bad />}
       <Tile label="CPU do alvo (pico)" value={`${n(s.cpuMax, 1)}%`} hint="100% = 1 núcleo" spark={series((w) => w.cpu)} />
       <Tile label="Memória do alvo (pico)" value={`${n(s.memMax, 1)} MB`} spark={series((w) => w.memMb)} />
@@ -527,6 +530,22 @@ function VerdictPanel({ run, onReference, onAI }: { run: RunDetail; onReference:
   );
 }
 
+function InvariantTile({ windows }: { windows: Window[] }) {
+  const total = windows.reduce((a, w) => a + (w.invChecks ?? 0), 0);
+  if (total === 0) return null;
+  const bad = windows.reduce((a, w) => a + (w.invViolations ?? 0), 0);
+  const unk = windows.reduce((a, w) => a + (w.invInconclusive ?? 0), 0);
+  return (
+    <Tile
+      label="Invariantes violadas"
+      value={n(bad)}
+      hint={`em ${n(total)} avaliações${unk ? `, ${n(unk)} sem prova` : ''}`}
+      bad={bad > 0}
+      spark={windows.map((w) => (w.invChecks ? w.invViolations ?? 0 : null))}
+    />
+  );
+}
+
 function ProbeSummary({ windows }: { windows: Window[] }) {
   const s = useMemo(() => {
     const probes = windows.flatMap((w) => (w.probe ? [w.probe] : []));
@@ -547,6 +566,7 @@ function ProbeSummary({ windows }: { windows: Window[] }) {
     <div className="tiles">
       <Tile label="Disponibilidade" value={`${n(s.avail * 100, 1)}%`} hint={`${s.total} sondas`} bad={s.total > 0 && s.avail < 0.99} spark={series((w) => (w.probe ? (w.probe.ok ? 1 : 0) : null))} />
       <Tile label="Sondas com falha" value={n(s.failed)} hint="sem resposta ou status ≥ 400" bad={s.failed > 0} />
+      <InvariantTile windows={windows} />
       <Tile label="Latência típica" value={`${n(s.med, 1)} ms`} hint={`pior resposta: ${n(s.worst, 1)} ms`} spark={series((w) => (w.probe?.ok ? w.probe.ms : null))} />
       <Tile label="CPU do alvo (pico)" value={`${n(s.cpuMax, 1)}%`} hint="100% = 1 núcleo" spark={series((w) => w.cpu)} />
       <Tile label="Memória do alvo (pico)" value={`${n(s.memMax, 1)} MB`} spark={series((w) => w.memMb)} />
@@ -625,7 +645,9 @@ function Charts({ windows, bands, chaosOnly, duration, k8s }: { windows: Window[
     probeInfo: w.probe ? (w.probe.ok ? `${w.probe.status}` : w.probe.error || `${w.probe.status}`) : '',
     podsReady: w.pods?.ready ?? null,
     podsTotal: w.pods?.total ?? null,
+    invHeld: (w.invChecks ?? 0) - (w.invViolations ?? 0) - (w.invInconclusive ?? 0),
   }));
+  const hasInv = windows.some((w) => (w.invChecks ?? 0) > 0);
   const target = k8s ? 'dos pods do Deployment' : 'do container alvo';
   const last = windows[windows.length - 1].t;
   const common = { data, syncId: 'run', margin: { top: 8, right: 16, bottom: 0, left: 0 } };
@@ -701,6 +723,22 @@ function Charts({ windows, bands, chaosOnly, duration, k8s }: { windows: Window[
         </div>
       </>
     ) : undefined;
+  // Avaliações de invariantes por segundo: a violação aparece no instante em que a resposta chegou.
+  const invariantChart = hasInv ? (
+    <ChartCard title="Invariantes (avaliações por segundo)" wide height={120}>
+      <BarChart {...common} barCategoryGap={1}>
+        {grid}
+        {x}
+        {areas()}
+        <YAxis width={48} allowDecimals={false} {...axis} />
+        <Tooltip {...tooltipStyle} cursor={{ fill: 'var(--grid)' }} />
+        <Legend verticalAlign="top" align="right" height={24} />
+        <Bar dataKey="invHeld" name="Mantidas" stackId="i" fill="var(--status-good)" isAnimationActive={false} />
+        <Bar dataKey="invViolations" name="Violadas" stackId="i" fill="var(--status-critical)" isAnimationActive={false} />
+        <Bar dataKey="invInconclusive" name="Sem prova" stackId="i" fill="var(--status-neutral)" isAnimationActive={false} />
+      </BarChart>
+    </ChartCard>
+  ) : null;
   const resources = (
     <>
       <ChartCard title={`CPU ${target} (%, 100 = 1 núcleo)`}>
@@ -769,6 +807,7 @@ function Charts({ windows, bands, chaosOnly, duration, k8s }: { windows: Window[
             <Bar dataKey="probeFail" name="Falhou" stackId="p" fill="var(--status-critical)" isAnimationActive={false} />
           </BarChart>
         </ChartCard>
+        {invariantChart}
         {resources}
       </div>
     );
@@ -790,6 +829,7 @@ function Charts({ windows, bands, chaosOnly, duration, k8s }: { windows: Window[
           {line('p99', 'p99', 'var(--series-3)', ' ms')}
         </LineChart>
       </ChartCard>
+      {invariantChart}
       <ChartCard title="Requisições por segundo">
         <LineChart {...common}>
           {grid}
