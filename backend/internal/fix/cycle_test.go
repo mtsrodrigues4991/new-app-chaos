@@ -146,10 +146,10 @@ func TestCycleEndsWithResultOnPRAndNothingLeft(t *testing.T) {
 		t.Fatalf("ciclo: %+v", c)
 	}
 	// As duas versões saem do mesmo pipeline: A é o commit testado, B é o branch do PR.
-	if len(b.builds) != 2 || b.builds[0].Ref != commit || b.builds[0].Tag != "nac-base-"+commit[:12] || b.builds[1].Ref != "nac/fix-a1" || b.builds[1].Tag != "nac-fix-a1" || b.builds[0].DispatchRef != "master" {
+	if len(b.builds) != 2 || b.builds[0].Ref != commit || b.builds[0].Tag != "nac-base-"+commit[:12]+"-a1" || b.builds[1].Ref != "nac/fix-a1" || b.builds[1].Tag != "nac-fix-a1" || b.builds[0].DispatchRef != "master" {
 		t.Fatalf("builds: %+v", b.builds)
 	}
-	if len(envs.created) != 1 || envs.created[0] != "a1 ghcr.io/dono/repo:nac-base-"+commit[:12]+" ghcr.io/dono/repo:nac-fix-a1" {
+	if len(envs.created) != 1 || envs.created[0] != "a1 ghcr.io/dono/repo:nac-base-"+commit[:12]+"-a1 ghcr.io/dono/repo:nac-fix-a1" {
 		t.Fatalf("ambiente: %v", envs.created)
 	}
 	if len(envs.deleted) != 1 || envs.deleted[0] != "a1" {
