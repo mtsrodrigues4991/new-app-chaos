@@ -87,6 +87,31 @@ export type Journey = { name: string; weight: number; steps: Step[] };
 export type Credential = { username: string; password: string; onlyAs?: boolean }; // onlyAs: só para o "entrar como"
 export type Auth = { users: Credential[]; login: Step; header: string; value: string };
 
+// Catálogo de rotas do alvo (OpenAPI importado) e a cobertura dele pelo cenário.
+export type Operation = {
+  method: string;
+  path: string;
+  id?: string;
+  summary?: string;
+  tag?: string;
+  responses?: string[];
+  secured?: boolean; // pede autenticação
+  params?: { name: string; in: string; required?: boolean }[];
+  hasBody?: boolean;
+};
+export type Catalog = { title: string; version?: string; source?: string; operations: Operation[] };
+export type OperationCoverage = Operation & { steps?: string[]; checked?: string[]; unchecked?: string[]; noAuth?: boolean; otherUser?: boolean };
+export type Coverage = {
+  operations: number;
+  covered: number;
+  pct: number;
+  secured: number;
+  securedNoAuth: number;
+  securedOtherUser: number;
+  items: OperationCoverage[];
+  outside?: string[]; // requisições do cenário fora do catálogo
+};
+
 export type PostmanImport = {
   name: string;
   journeys: Journey[];
@@ -154,6 +179,7 @@ export type Scenario = {
   endpoints: Endpoint[];
   journeys?: Journey[]; // quando há, substituem os endpoints
   auth?: Auth;
+  catalog?: Catalog;
   profile: Profile;
   faults?: Fault[];
   probePath?: string;
@@ -638,11 +664,12 @@ export type Generation = {
   endedAt?: string;
 };
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+// text manda o corpo como está (ex.: um documento YAML), em vez de JSON.
+async function call<T>(method: string, path: string, body?: unknown, text?: string): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    headers: body ? { 'Content-Type': 'application/json' } : text !== undefined ? { 'Content-Type': 'text/plain' } : undefined,
+    body: body ? JSON.stringify(body) : text,
   });
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -651,8 +678,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
   if (res.status === 204) return undefined as T;
   // 202 pode vir sem corpo (abortar) ou com o que foi aceito (geração de hipóteses, experimento na fila).
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+  const raw = await res.text();
+  return (raw ? JSON.parse(raw) : undefined) as T;
 }
 
 // Endereço do Grafana para uma execução: Explore com o p95 HTTP do serviço alvo, no intervalo
@@ -733,6 +760,9 @@ export const api = {
   updateScenario: (s: Scenario) => call<Scenario>('PUT', `/api/scenarios/${s.id}`, s),
   deleteScenario: (id: string) => call<void>('DELETE', `/api/scenarios/${id}`),
   importPostman: (collection: unknown) => call<PostmanImport>('POST', '/api/import/postman', collection),
+  importOpenAPI: (text: string, source: string) => call<Catalog>('POST', `/api/import/openapi?source=${encodeURIComponent(source)}`, undefined, text),
+  fetchOpenAPI: (baseUrl: string, path: string) => call<Catalog>('POST', '/api/import/openapi/fetch', { baseUrl, path }),
+  coverage: (sc: Partial<Scenario>) => call<Coverage | null>('POST', '/api/coverage', sc),
   startRun: (scenarioId: string) => call<Run>('POST', `/api/scenarios/${scenarioId}/runs`),
   runs: (scenarioId?: string) => call<Run[]>('GET', `/api/runs${scenarioId ? `?scenarioId=${scenarioId}` : ''}`),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${id}`),

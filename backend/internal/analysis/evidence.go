@@ -305,6 +305,9 @@ func Describe(title string, d RunData, maxRows, diagChars int) string {
 	}
 	fmt.Fprintf(&b, "- criada em: %s\n- duração real: %s\n\n", r.CreatedAt.Format(time.RFC3339), duration(r))
 	fmt.Fprintf(&b, "### Cenário como estava ao rodar\n```json\n%s\n```\n\n", jsonText(r.Scenario.Redacted()))
+	if cov := r.Scenario.CoverageOf(); cov != nil {
+		b.WriteString(coverageText(cov))
+	}
 	fmt.Fprintf(&b, "### Veredito calculado pelo app (determinístico)\n```json\n%s\n```\n\n", jsonText(d.Verdict))
 	fmt.Fprintf(&b, "### Falhas: instantes reais (segundos desde o início)\n```json\n%s\n```\n\n", jsonText(d.Events))
 	if len(d.Versions) > 0 {
@@ -344,4 +347,33 @@ func HistoryRowOf(d RunData) HistoryRow {
 		h.Faults = append(h.Faults, string(f.Type))
 	}
 	return h
+}
+
+// coverageText resume a cobertura do catálogo de rotas (OpenAPI): os números e as rotas que o
+// cenário não exercita ou não confere sem login / como outro usuário.
+func coverageText(c *scenario.Coverage) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "### Cobertura das rotas do alvo (catálogo OpenAPI)\n- %d de %d rotas exercitadas (%.1f%%)\n", c.Covered, c.Operations, c.Pct)
+	if c.Secured > 0 {
+		fmt.Fprintf(&b, "- rotas com login: %d; conferidas sem login: %d; conferidas com o login de outro usuário: %d\n", c.Secured, c.SecuredNoAuth, c.SecuredOtherUser)
+	}
+	for _, it := range c.Items {
+		var notes []string
+		if len(it.Steps) == 0 {
+			notes = append(notes, "não exercitada")
+		} else if len(it.Unchecked) > 0 {
+			notes = append(notes, "respostas documentadas sem conferência: "+strings.Join(it.Unchecked, ", "))
+		}
+		if it.Secured && len(it.Steps) > 0 && !it.NoAuth {
+			notes = append(notes, "sem teste sem login")
+		}
+		if len(notes) > 0 {
+			fmt.Fprintf(&b, "- %s %s: %s\n", it.Method, it.Path, strings.Join(notes, "; "))
+		}
+	}
+	if len(c.Outside) > 0 {
+		fmt.Fprintf(&b, "- requisições fora do catálogo: %s\n", strings.Join(c.Outside, ", "))
+	}
+	b.WriteString("\n")
+	return b.String()
 }

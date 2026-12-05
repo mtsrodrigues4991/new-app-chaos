@@ -38,6 +38,17 @@ Com taxa de chegada, cada chegada é uma **jornada inteira**: a taxa é de jorna
 
 **Importar collection do Postman** (v2.0/v2.1): cada pasta de primeiro nível vira uma jornada, e os passos de outras pastas de que ela depende (ex.: o POST que cria o `id` usado na consulta) entram no começo dela, para cada jornada rodar sozinha. O importador não executa os scripts: ele reconhece os padrões comuns. `pm.collectionVariables.set('celular', ...)` na pré-requisição vira gerador pelo nome e pela expressão (`celularMascarado` vira `{{celular|mascara}}`); `pm.response.to.have.status(N)` e `pm.expect(<campo do JSON>).to.eql/include/match/...` viram conferências; `pm.collectionVariables.set('id', pm.response.json().id)` vira "guardar da resposta"; autenticação Bearer e API key no cabeçalho viram cabeçalho. Com autenticação Bearer na collection e um login que guarda o token, o login vira o **login dos usuários virtuais** (o usuário da collection entra na lista), as requisições marcadas "No Auth" ficam "sem login", e o login de um segundo usuário cujo token vai no cabeçalho de outras requisições vira um usuário "só para entrar como", com esses passos entrando como ele. O que não dá para traduzir (template literal, conferência dentro de `if`, tempo de resposta) aparece como aviso. Na collection do itau-case-pix, 45 requisições viram 7 jornadas com 89 conferências e 4 avisos; o login da maria vira o login dos usuários virtuais e o do joao, "entrar como" na jornada "Login e dono por recurso".
 
+### Rotas do alvo (OpenAPI) e cobertura
+
+Na seção **Rotas do alvo (OpenAPI)** do cenário, busque a documentação no próprio alvo (padrão `/v3/api-docs`, o caminho do springdoc; precisa estar aberta, sem login; no modo nuvem só dos alvos permitidos) ou importe um arquivo OpenAPI 3.x ou Swagger 2.0, em JSON ou YAML. O catálogo fica salvo no cenário e não muda a carga: ele mede a **cobertura**, recalculada enquanto você edita:
+
+- **Rotas exercitadas:** quantas rotas do catálogo algum passo (ou endpoint, ou o login dos usuários virtuais) chama. O caminho do passo casa com a rota sem a query; `{id}` da rota casa com qualquer trecho, `/itens/novo` ganha de `/itens/{id}`, e um prefixo a mais na URL (ex.: `/app/api/...`) é aceito.
+- **Respostas:** em verde os códigos que algum passo confere (`2xx` quando o passo usa o critério padrão de sucesso), em cinza os documentados que nenhum passo confere.
+- **Rotas com login testadas sem login e com o login de outro usuário:** para as rotas que a documentação marca com segurança, se algum passo vai "sem login" ou "entra como" outro usuário. É o mapa do que falta para os testes de 401 e de BOLA.
+- **Fora do catálogo:** passos cujo caminho não casa com nenhuma rota (rota não documentada ou caminho errado).
+
+"Mostrar só o que falta" filtra as rotas sem passo, com resposta sem conferência ou com login sem teste sem login. A IA recebe o resumo da cobertura junto com a execução (o catálogo inteiro não vai). No pix, a collection importada exercita as 6 rotas, todas as 5 com login são testadas como outro usuário e 1 delas sem login.
+
 ## Execução
 
 O backend sobe um container `grafana/k6` na mesma rede do alvo, lê as métricas já agregadas por segundo pelo dashboard embutido do k6 e transmite ao vivo (Server-Sent Events). Dá para abortar. Uma execução por vez.
