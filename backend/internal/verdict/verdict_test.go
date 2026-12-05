@@ -124,3 +124,45 @@ func TestChecksSLO(t *testing.T) {
 		t.Fatalf("SLO de conferências: %+v", last)
 	}
 }
+
+// Segundos presos no começo do aquecimento (usuários virtuais ainda entrando) não reprovam o SLO
+// de latência; depois do aquecimento, ou depois da primeira resposta, voltam a contar.
+func TestChecksIgnoreStartupInWarmup(t *testing.T) {
+	sc := scenario.Scenario{Mode: scenario.ModeLoad, Profile: scenario.Profile{WarmupSeconds: 5},
+		SLO: &scenario.SLO{P95Ms: 500, ErrorRatePct: 1}}
+	var ws []load.Window
+	for i := int64(0); i < 3; i++ {
+		ws = append(ws, win(i, -1, 0))
+	}
+	for i := int64(3); i < 100; i++ {
+		ws = append(ws, win(i, 100, 0))
+	}
+	if c := Evaluate(sc, ws, nil, nil).Checks[0]; !c.Pass || c.Actual != "dentro em 100% dos segundos" {
+		t.Fatalf("partida no aquecimento não deveria contar: %+v", c)
+	}
+
+	// Alvo que não responde além do aquecimento: os segundos depois dele contam como fora.
+	ws = ws[:0]
+	for i := int64(0); i < 8; i++ {
+		ws = append(ws, win(i, -1, 0))
+	}
+	for i := int64(8); i < 100; i++ {
+		ws = append(ws, win(i, 100, 0))
+	}
+	if c := Evaluate(sc, ws, nil, nil).Checks[0]; c.Pass || c.Actual != "dentro em 96,8% dos segundos (3 s sem nenhuma resposta contam como fora)" {
+		t.Fatalf("preso depois do aquecimento deveria contar: %+v", c)
+	}
+
+	// Preso no aquecimento mas depois de já ter respondido: conta.
+	ws = ws[:0]
+	ws = append(ws, win(0, 100, 0))
+	for i := int64(1); i < 4; i++ {
+		ws = append(ws, win(i, -1, 0))
+	}
+	for i := int64(4); i < 100; i++ {
+		ws = append(ws, win(i, 100, 0))
+	}
+	if c := Evaluate(sc, ws, nil, nil).Checks[0]; c.Pass {
+		t.Fatalf("preso depois da primeira resposta deveria contar: %+v", c)
+	}
+}
