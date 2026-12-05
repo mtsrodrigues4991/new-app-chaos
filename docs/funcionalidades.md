@@ -215,7 +215,7 @@ Cada cenário tem SLOs editáveis, com sugestão de p95 ≤ 500 ms e erro ≤ 1%
 - cada falha vale 70% pelo tempo dentro dos SLOs enquanto ativa e 30% pela recuperação (cheia até 5 s, zero a partir de 60 s; recuperado = 3 s seguidos dentro dos SLOs);
 - com falhas, a nota é 20% linha de base (tempo fora das falhas) + 80% média das falhas; sem falhas, é a porcentagem dos segundos dentro dos SLOs;
 - 90 ou mais = resiliente, 70 a 89 = atenção, abaixo de 70 = frágil. Pesos em `backend/internal/verdict`.
-- Segundos sem nenhuma resposta (alvo fora do ar) aparecem como lacuna nos gráficos e contam como fora dos SLOs. O timeout por requisição é configurável (padrão 10 s).
+- Segundos sem nenhuma resposta (alvo fora do ar) aparecem como lacuna nos gráficos e contam como fora dos SLOs. O timeout por requisição é configurável (padrão 10 s). A exceção é a partida: segundos sem resposta antes da primeira, ainda dentro do aquecimento (usuários virtuais entrando), ficam fora do SLO "p95 da carga".
 - Invariantes: um segundo com violação conta como fora dos SLOs, cada invariante é uma conferência própria e uma violação limita a nota a 69 (ver [Invariantes](#invariantes-regras-que-valem-sempre)).
 
 ## Análise com IA, sob demanda

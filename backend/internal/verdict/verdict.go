@@ -329,12 +329,20 @@ func checks(sc scenario.Scenario, slo scenario.SLO, ws []load.Window) []Check {
 	var out []Check
 	if sc.HasLoad() {
 		var p95ok, p95n, stalled, reqs, failed, cks, ckFail float64
+		started := false // já houve um segundo com resposta
 		for _, w := range ws {
+			if w.RPS > 0 {
+				started = true
+			}
 			cks += float64(w.Checks)
 			ckFail += float64(w.ChecksFailed)
 			reqs += w.RPS
 			failed += w.RPS * load.Val(w.ErrorRate)
 			switch {
+			case !started && w.Stalled && w.T < int64(sc.Profile.WarmupSeconds):
+				// Partida no aquecimento: os usuários virtuais ainda estão entrando (login) e
+				// nada concluiu. Não é o alvo preso; se ele não responder, o segundo depois do
+				// aquecimento já conta como fora.
 			case w.Stalled || (w.RPS > 0 && w.P95 == nil):
 				stalled++ // sem nenhuma resposta: fora do SLO de latência
 			case w.P95 != nil:
