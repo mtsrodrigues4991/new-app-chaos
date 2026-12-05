@@ -190,7 +190,7 @@ func TestApplyAddsVictimUser(t *testing.T) {
 	}
 	b := base()
 	b.Auth = &scenario.Auth{Users: []scenario.Credential{{Username: "carga0001", Password: "x"}},
-		Login: scenario.Step{Name: "login", Method: "POST", Path: "/login", Extract: []scenario.Extract{{Name: "token", From: scenario.FromJSON, Path: "token"}}},
+		Login:  scenario.Step{Name: "login", Method: "POST", Path: "/login", Extract: []scenario.Extract{{Name: "token", From: scenario.FromJSON, Path: "token"}}},
 		Header: "Authorization", Value: "Bearer {{token}}"}
 	sc, err := p.Apply(b)
 	if err != nil {

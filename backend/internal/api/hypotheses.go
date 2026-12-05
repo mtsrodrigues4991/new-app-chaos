@@ -8,10 +8,13 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/coderepo"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/experiment"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/fix"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/hypothesis"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/oracle"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/runner"
@@ -318,4 +321,76 @@ func (s *Server) hypothesisRegression(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, sc)
+}
+
+// POST /api/hypotheses/{id}/fix: a IA escreve a correção de uma hipótese confirmada, lendo o
+// commit em que ela foi levantada. Vira uma tentativa de correção, esperando aprovação como as
+// da análise; o re-teste dela roda o experimento da hipótese e o oráculo dela decide.
+func (s *Server) hypothesisFix(w http.ResponseWriter, r *http.Request) {
+	if !s.hypothesesOn(w) || !s.fixesOn(w) {
+		return
+	}
+	h, err := s.Hypotheses.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		hypothesisErr(w, err)
+		return
+	}
+	ev, ok := h.LastReproduced()
+	if h.Status != hypothesis.Confirmed || !ok {
+		writeErr(w, http.StatusConflict, hypothesis.ErrNotConfirmed)
+		return
+	}
+	if h.Code == nil || h.Code.Repo == "" || s.Code == nil {
+		writeErr(w, http.StatusConflict, errors.New("a hipótese não guardou o código que a IA leu; gere as hipóteses de novo com o repositório configurado"))
+		return
+	}
+	sc, err := s.Store.GetScenario(r.Context(), h.ScenarioID)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	p, model, err := s.aiConfig(r.Context())
+	if err != nil {
+		writeErr(w, aiStatus(err), err)
+		return
+	}
+	if !s.aiAllowed(w) {
+		return
+	}
+	snap, err := s.Code.FetchAt(r.Context(), h.Code.Repo, h.Code.Branch, h.Code.Commit, h.Code.Path)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("não consegui baixar o commit %s de %s: %w", h.Code.Commit, h.Code.Repo, err))
+		return
+	}
+	f, usage, err := hypothesis.ProposeFix(r.Context(), p, model, h, coderepo.NewBrowser(snap))
+	if err != nil {
+		writeErr(w, aiStatus(err), err)
+		return
+	}
+	if f.Applies != nil && !*f.Applies {
+		writeErr(w, http.StatusUnprocessableEntity, fmt.Errorf("o patch que a IA escreveu não se aplica ao código (%s); peça de novo", f.ApplyError))
+		return
+	}
+	a := fix.Attempt{
+		ID: runner.NewID(), RunID: ev.RunID, ScenarioID: h.ScenarioID, HypothesisID: h.ID,
+		Title: f.Title, Detail: f.Detail, Metric: f.Metric, Expected: f.Expected, Proposed: f.Diff,
+		Repo: snap.Repo, BaseBranch: snap.Branch, Commit: snap.Commit, Path: snap.Path,
+		Model: usage.Model, CreatedBy: who(r), CreatedAt: time.Now().UTC(),
+	}
+	if a.Model == "" {
+		a.Model = model
+	}
+	if sc.Code != nil {
+		a.TestImage, a.TestCommand = sc.Code.TestImage, sc.Code.TestCommand
+	}
+	a, err = s.Fixes.Create(r.Context(), a)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := s.Hypotheses.Link(r.Context(), h.ID, a.ID, ""); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, a)
 }

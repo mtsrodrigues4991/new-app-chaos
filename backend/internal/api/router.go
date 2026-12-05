@@ -124,6 +124,7 @@ func (s *Server) Router() http.Handler {
 	r.Post("/api/hypotheses/{id}/abort", s.abortHypothesis)
 	r.Post("/api/hypotheses/{id}/dismiss", s.dismissHypothesis)
 	r.Post("/api/hypotheses/{id}/regression-scenario", s.hypothesisRegression)
+	r.Post("/api/hypotheses/{id}/fix", s.hypothesisFix)
 	r.Get("/api/hypothesis-generations", s.listGenerations)
 	r.Get("/api/hypothesis-generations/{id}", s.getGeneration)
 

@@ -393,3 +393,15 @@ func checkPatch(ctx context.Context, b *coderepo.Browser, f *Fix) {
 		f.Applies = &yes
 	}
 }
+
+// CodeInstructions explica à IA o código da aplicação (para outros pacotes que pedem correções).
+func CodeInstructions(b *coderepo.Browser) string { return codeInstructions(b) }
+
+// PatchRules são as regras do patch de uma correção (diff unificado conferido com git apply).
+const PatchRules = codeReportTask
+
+// CheckFix confere o arquivo e a linha citados numa correção e o patch dela contra o commit lido.
+func CheckFix(ctx context.Context, b *coderepo.Browser, f *Fix) {
+	checkFix(b, f)
+	checkPatch(ctx, b, f)
+}

@@ -4,6 +4,7 @@ import {
   CodeRef,
   CodeSnapshot,
   Criterion,
+  FixCheck,
   CriterionResult,
   Generation,
   Hypothesis,
@@ -19,6 +20,7 @@ import {
   Trial,
 } from '../api';
 import { faultMeta } from '../faults';
+import { fixOutcomeClass, fixOutcomeLabel } from './Fixes';
 import { go, query } from '../router';
 import RichText from '../components/RichText';
 import Icon from '../components/Icon';
@@ -412,6 +414,7 @@ function HypothesisCard({ h, onChange }: { h: Hypothesis; onChange: () => void }
         <span className="muted small tnum">#{h.priority}</span>
         <AxisPill axis={h.axis} />
         <StatusBadge status={h.status} />
+        {lastCheck(h) && <span className={`grade-chip ${fixOutcomeClass[lastCheck(h)!.outcome]}`}>{fixOutcomeLabel[lastCheck(h)!.outcome]}</span>}
       </div>
       <h3>
         <a href={`#/hipoteses/${h.id}`}>{h.title}</a>
@@ -571,6 +574,7 @@ export function HypothesisDetail({ id }: { id: string }) {
           <div className="actions">
             <AxisPill axis={h.axis} />
             <StatusBadge status={h.status} />
+            {lastCheck(h) && <span className={`grade-chip ${fixOutcomeClass[lastCheck(h)!.outcome]}`}>{fixOutcomeLabel[lastCheck(h)!.outcome]}</span>}
           </div>
         </div>
         <p className="muted small">
@@ -624,6 +628,10 @@ export function HypothesisDetail({ id }: { id: string }) {
       </div>
 
       <Result h={h} reps={reps} />
+
+      {(h.fixChecks ?? []).map((c) => (
+        <FixCheckCard key={c.fixId} c={c} />
+      ))}
 
       <div className="card">
         <div className="card-head">
@@ -712,6 +720,63 @@ function Result({ h, reps }: { h: HypothesisView; reps: number }) {
               </td>
             </tr>
           )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// lastCheck é o re-teste mais recente de uma correção desta hipótese.
+function lastCheck(h: Hypothesis): FixCheck | undefined {
+  const cs = h.fixChecks ?? [];
+  return cs.length ? cs[cs.length - 1] : undefined;
+}
+
+// O re-teste de uma correção pelo oráculo desta hipótese: as mesmas regras nas versões A e B.
+function FixCheckCard({ c }: { c: FixCheck }) {
+  const side = (label: string, d: FixCheck['a'], trials: Trial[]) => (
+    <>
+      <tr>
+        <td colSpan={7}>
+          <b>{label}</b> <span className="muted small">· {d.reason}</span>
+        </td>
+      </tr>
+      {trials.map((t, i) => (
+        <TrialRow key={t.runId || i} t={t} i={i} />
+      ))}
+    </>
+  );
+  return (
+    <div className="card table-card">
+      <div className="card-head" style={{ padding: '16px 20px 0' }}>
+        <h2>Re-teste da correção</h2>
+        <span className="muted small">mesmos critérios, versão atual × corrigida, sem IA</span>
+      </div>
+      <div style={{ padding: '0 20px' }}>
+        <p style={{ fontSize: 20, margin: '12px 0' }}>
+          <span className={`grade-chip ${fixOutcomeClass[c.outcome]}`}>{fixOutcomeLabel[c.outcome]}</span>
+        </p>
+        <p>{c.reason}</p>
+        <p className="muted small">
+          Correção <a href={`#/correcoes/${c.fixId}`}>#{c.fixId.slice(0, 8)}</a> ·{' '}
+          <a href={`#/experimentos/${c.experimentId}`}>experimento A/B</a> · avaliado em {when(c.checkedAt)}
+        </p>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Execução</th>
+            <th>Válida?</th>
+            <th>Saturou?</th>
+            <th>Critérios (medido × limite)</th>
+            <th>Reproduziu?</th>
+            <th style={{ textAlign: 'right' }}>Nota</th>
+          </tr>
+        </thead>
+        <tbody>
+          {side('A: versão atual', c.a, c.trialsA ?? [])}
+          {side('B: versão corrigida', c.b, c.trialsB ?? [])}
         </tbody>
       </table>
     </div>

@@ -87,7 +87,9 @@ type Hypothesis struct {
 	Decision *oracle.Decision    `json:"decision,omitempty"`
 
 	// FixIDs são as tentativas de correção abertas a partir desta hipótese (internal/fix).
-	FixIDs []string `json:"fixIds,omitempty"`
+	// FixChecks é o oráculo da hipótese no re-teste de cada correção (as duas versões).
+	FixChecks []FixCheck `json:"fixChecks,omitempty"`
+	FixIDs    []string   `json:"fixIds,omitempty"`
 	// RegressionScenarioID é o cenário salvo a partir do experimento, para rodar de novo (gate).
 	RegressionScenarioID string `json:"regressionScenarioId,omitempty"`
 
