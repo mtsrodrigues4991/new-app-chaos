@@ -1,8 +1,16 @@
 {
-  "mode": "load",
-  "profile": { "type": "plateau", "rate": 200, "vus": 40, "durationSeconds": 40, "warmupSeconds": 10 },
+  "mode": "both",
+  "profile": {
+    "type": "plateau",
+    "rate": 200,
+    "vus": 40,
+    "durationSeconds": 40,
+    "warmupSeconds": 0
+  },
   "usersPerRun": 5,
-  "keep": ["Cadastra chave na própria conta"],
+  "keep": [
+    "Cadastra chave na própria conta"
+  ],
   "journeys": [
     {
       "name": "Confere o limite",
@@ -13,13 +21,49 @@
           "method": "GET",
           "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta={{conta}}",
           "asserts": [
-            { "name": "no máximo 20 chaves (PJ)", "source": "json", "path": "[*]", "op": "count_max", "value": "20" },
-            { "name": "valores sem repetição", "source": "json", "path": "[*].valorChave", "op": "unique" }
+            {
+              "name": "no máximo 20 chaves (PJ)",
+              "source": "json",
+              "path": "[*]",
+              "op": "count_max",
+              "value": "20"
+            },
+            {
+              "name": "valores sem repetição",
+              "source": "json",
+              "path": "[*].valorChave",
+              "op": "unique"
+            }
           ]
         }
       ]
     }
   ],
-  "criteria": [{ "metric": "checks_failed", "scope": "steady", "request": "Confere o limite", "op": "gt", "value": 0 }],
+  "faults": [
+    {
+      "id": "f1",
+      "type": "latency",
+      "startSeconds": 0,
+      "durationSeconds": 40,
+      "params": {
+        "latency": "20",
+        "jitter": "0"
+      },
+      "dependency": {
+        "namespace": "pix",
+        "deployment": "pix-postgres"
+      },
+      "linkOnly": true
+    }
+  ],
+  "criteria": [
+    {
+      "metric": "checks_failed",
+      "scope": "steady",
+      "request": "Confere o limite",
+      "op": "gt",
+      "value": 0
+    }
+  ],
   "repetitions": 2
 }
