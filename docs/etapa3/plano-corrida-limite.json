@@ -1,6 +1,6 @@
 {
   "mode": "load",
-  "profile": { "type": "plateau", "rate": 20, "vus": 40, "durationSeconds": 60, "warmupSeconds": 10 },
+  "profile": { "type": "plateau", "rate": 200, "vus": 40, "durationSeconds": 40, "warmupSeconds": 10 },
   "usersPerRun": 5,
   "keep": ["Cadastra chave na própria conta"],
   "journeys": [
