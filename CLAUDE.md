@@ -125,11 +125,15 @@ Teste real é na AKS (botões "Ligar"/"Desligar") e no GitHub de verdade; veja "
 | #29 | Etapa 0, Fase 1: Cilium, sandbox/efêmero na nuvem com NetworkPolicy e Pod Security |
 | #30 | Etapa 0, Fase 2: build das versões A/B em outro repositório (`buildRepo`), imagem privada |
 | #31, #32, #33 | Etapa 0, Fase 3: token de leitura vencido não trava; Postgres do pix com `max_connections` 300; tag da versão A por tentativa |
+| #35–#42 | Etapa 0b: calibração do veredito (7/7) e relatório |
+| #43–#62 | Etapas 1 a 4 (jornadas e login, invariantes, hipóteses com correção e re-teste, gate de release) e fixes do teste na AKS |
+| (este) | Guia de operação (`docs/operacao.md`) e roteiro da demo (`docs/demo.md`) |
 
 ## Próximos passos
 
-- **Etapa 1** do roadmap (pesquisa "Análise crítica do projeto e roadmap", 26/11). Resultado da Etapa 0 em
-  `docs/etapa0/`. Começar com a entrevista do Mateus.
+- Etapas 0 a 4 concluídas e testadas na AKS (05/12/2026). Operação em `docs/operacao.md`, demo em `docs/demo.md`;
+  mantenha os dois em dia quando a mudança afetar o uso. Próxima direção (só com entrevista): CLI privado + gate,
+  SaaS por último (`docs/pesquisa/`).
 - **MVP3: VMs** (carga e caos via SSH).
 - Backlog completo no README. Curva de carga desenhável e falhas combinadas **só se ele pedir**.
 
