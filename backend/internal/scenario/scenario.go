@@ -241,6 +241,9 @@ type Scenario struct {
 	Code *CodeRepo `json:"code,omitempty"`
 	// RequestTimeoutSeconds limita cada requisição da carga; a que estoura conta como erro.
 	RequestTimeoutSeconds int `json:"requestTimeoutSeconds,omitempty"`
+	// Invariants são as propriedades conferidas durante a execução, em todos os modos (ver
+	// Invariant). Usam o login do cenário (Auth), quando há.
+	Invariants []Invariant `json:"invariants,omitempty"`
 }
 
 // EffectiveSLO devolve os SLOs do cenário ou os sugeridos.
@@ -340,6 +343,10 @@ func (s Scenario) Validate() error {
 			errs = append(errs, err.Error())
 		}
 	}
+	if s.Auth != nil && !s.HasLoad() {
+		errs = append(errs, validateAuth(s.Auth)...) // só as invariantes usam o login
+	}
+	errs = append(errs, validateInvariants(s.Invariants, s.Auth, s.Profile.DurationSeconds)...)
 	if s.RequestTimeoutSeconds < 0 || s.RequestTimeoutSeconds > 120 {
 		errs = append(errs, "timeout por requisição deve estar entre 1 s e 120 s")
 	}

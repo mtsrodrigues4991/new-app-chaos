@@ -207,7 +207,7 @@ type Evaluation struct {
 func Evaluate(criteria []Criterion, d experiment.RunData) Evaluation {
 	sc := d.Run.Scenario
 	ev := Evaluation{RunID: d.Run.ID, Results: []Result{}}
-	v := verdict.Evaluate(sc, d.Windows, d.Events)
+	v := verdict.Evaluate(sc, d.Windows, d.Events, d.Invariants)
 	ev.Score = v.Score
 	ev.Invalid = invalidReason(d)
 	if sc.HasLoad() && d.Summary != nil && d.Summary.SteadyDropped() > 0 {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, Container, defaultSLO, DeploymentInfo, Endpoint, Fault, FaultType, Health, Mode, Platform, ProfileType, Scenario, SLO, openModel, profilePeak, profileStages, targetPlatform } from '../api';
 import JourneyEditor, { AuthEditor, newAuth, newJourney } from '../components/JourneyEditor';
+import InvariantEditor from '../components/InvariantEditor';
 import CatalogPanel from '../components/CatalogPanel';
 import Timeline, { freeSlot } from '../components/Timeline';
 import { faultMeta, faultTypes, newFaultId } from '../faults';
@@ -443,9 +444,9 @@ export default function ScenarioEditor({ id }: { id?: string }) {
       </fieldset>
       )}
 
-      {draft.mode !== 'chaos' && (
+      {(draft.mode !== 'chaos' || !!draft.auth || (draft.invariants?.length ?? 0) > 0) && (
       <fieldset>
-        <legend>Login dos usuários virtuais</legend>
+        <legend>{draft.mode === 'chaos' ? 'Login (usado pelas invariantes)' : 'Login dos usuários virtuais'}</legend>
         <label className="check">
           <input
             type="checkbox"
@@ -687,6 +688,17 @@ export default function ScenarioEditor({ id }: { id?: string }) {
         </fieldset>
       )}
 
+      <fieldset>
+        <legend>Invariantes (regras que valem sempre)</legend>
+        <InvariantEditor
+          invariants={draft.invariants ?? []}
+          onChange={(invariants) => set({ invariants: invariants.length ? invariants : undefined })}
+          users={loginUsers(draft)}
+          samplePath={samplePath(draft)}
+          duration={duration}
+        />
+      </fieldset>
+
       <SLOFields draft={draft} set={set} />
 
       <CodeFields draft={draft} set={set} />
@@ -836,4 +848,18 @@ function CodeFields({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => 
       </label>
     </fieldset>
   );
+}
+
+// Usuários do login do cenário, para o "entrar como" das invariantes.
+// O primeiro é o padrão das invariantes: o primeiro usuário virtual (os "só entrar como" vão ao fim).
+function loginUsers(d: Draft): string[] {
+  const us = d.auth?.users ?? [];
+  return [...us.filter((u) => !u.onlyAs), ...us.filter((u) => u.onlyAs)].map((u) => u.username).filter(Boolean);
+}
+
+// Um caminho de exemplo para os modelos de invariante: o primeiro GET do tráfego.
+function samplePath(d: Draft): string {
+  for (const j of d.journeys ?? []) for (const st of j.steps) if (st.method === 'GET' && !st.path.includes('{{')) return st.path;
+  for (const e of d.endpoints ?? []) if (e.method === 'GET') return e.path;
+  return d.probePath ?? '/';
 }

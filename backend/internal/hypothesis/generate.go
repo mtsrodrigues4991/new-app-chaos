@@ -304,7 +304,7 @@ func describeInput(in GenInput) string {
 	b.WriteString("\n")
 
 	if d := in.Baseline; d != nil {
-		v := verdict.Evaluate(d.Run.Scenario, d.Windows, d.Events)
+		v := verdict.Evaluate(d.Run.Scenario, d.Windows, d.Events, d.Invariants)
 		fmt.Fprintf(&b, "# Execução de referência deste cenário (para calibrar os limites)\n\nNota %d (%s). ", v.Score, v.Grade)
 		if s := d.Summary; s != nil {
 			fmt.Fprintf(&b, "Janela estável: %.0f req/s, p50 %.0f ms, p95 %.0f ms, p99 %.0f ms, erro %.2f%%.\n", s.Steady.RPS, s.Steady.P50Ms, s.Steady.P95Ms, s.Steady.P99Ms, s.Steady.ErrorRatePct)

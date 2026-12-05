@@ -508,6 +508,31 @@ body.print-mode .tab-panel[hidden] { display: flex; }
 .hyp-editor { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .hyp-editor h3 { margin: 0 0 6px; }
 .hyp-editor textarea { width: 100%; font-size: 12.5px; line-height: 1.5; resize: vertical; margin: 8px 0; }
+/* Invariantes (Etapa 2) */
+.invariants td.num, .invariants th.num { text-align: right; }
+.invariants td.bad, .invariants .bad { color: var(--status-critical); }
+.inv-row.fail td:first-child { box-shadow: inset 3px 0 0 var(--status-critical); }
+.inv-status { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 13px; }
+.inv-status.pass { color: var(--status-good); }
+.inv-status.fail { color: var(--status-critical); }
+.inv-status.unknown { color: var(--status-warning-text); }
+.inv-samples td { background: var(--surface-2); }
+.inv-sample { margin: 6px 0 12px; }
+.inv-sample.violated { border-left: 3px solid var(--status-critical); padding-left: 10px; }
+.inv-sample.inconclusive { border-left: 3px solid var(--status-neutral); padding-left: 10px; }
+.inv-steps { margin: 4px 0 0; padding-left: 18px; }
+.inv-steps li { margin: 4px 0; }
+.inv-step-outcome { font-weight: 700; }
+.inv-step-outcome.failed { color: var(--status-critical); }
+.inv-step-outcome.passed { color: var(--status-good); }
+.inv-step-outcome.unavailable, .inv-step-outcome.missing, .inv-step-outcome.login_failed { color: var(--status-warning-text); }
+.inv-body { margin: 4px 0 0; padding: 6px 8px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.inv-editor .inv-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 8px; background: var(--surface-1); }
+.inv-editor .inv-item.open { background: var(--surface-2); }
+.inv-editor .inv-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inv-editor .inv-head input.inv-title { flex: 1; min-width: 200px; font-weight: 600; }
+.inv-templates { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+
 /* Catálogo de rotas (OpenAPI) e cobertura */
 .coverage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 8px 0; }
 .coverage-tiles .tile.warn .tile-value { color: var(--status-warning-text); }

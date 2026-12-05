@@ -65,7 +65,9 @@ type FaultResult struct {
 	WorstErrorRatePct *float64 `json:"worstErrorRatePct,omitempty"`
 	StalledSeconds    int      `json:"stalledSeconds,omitempty"`
 	ProbeFailures     int      `json:"probeFailures,omitempty"`
-	Score             int      `json:"score"`
+	// InvariantViolations são as avaliações de invariante violadas durante a falha e a recuperação.
+	InvariantViolations int `json:"invariantViolations,omitempty"`
+	Score               int `json:"score"`
 }
 
 // Check é um SLO conferido na execução inteira.
@@ -85,7 +87,9 @@ type Verdict struct {
 	Baseline Phase         `json:"baseline"` // fora das falhas e das recuperações
 	Faults   []FaultResult `json:"faults"`
 	Checks   []Check       `json:"checks"`
-	Notes    []string      `json:"notes,omitempty"`
+	// Invariants é o resultado de cada invariante do cenário (vazio sem invariantes).
+	Invariants []InvariantResult `json:"invariants"`
+	Notes      []string          `json:"notes,omitempty"`
 }
 
 // second é a avaliação de um segundo: evaluated=false quando não há o que medir (sem carga e sem sonda).
@@ -96,6 +100,10 @@ type second struct {
 
 func classify(sc scenario.Scenario, slo scenario.SLO, w load.Window) second {
 	s := second{w: w}
+	if w.InvViolations > 0 {
+		// Uma invariante violada no segundo: fora, qualquer que seja a latência.
+		return second{evaluated: true, ok: false, w: w}
+	}
 	if sc.HasLoad() {
 		if w.Stalled {
 			return second{evaluated: true, ok: false, w: w}
@@ -141,10 +149,17 @@ func (p Phase) ratio() float64 {
 	return float64(p.InSLO) / float64(p.Seconds)
 }
 
-// Evaluate calcula o veredito. events são os registros reais das falhas (store.FaultEvents).
-func Evaluate(sc scenario.Scenario, windows []load.Window, events []store.FaultEvent) Verdict {
+// Evaluate calcula o veredito. events são os registros reais das falhas (store.FaultEvents) e
+// invs as avaliações das invariantes (store.Invariants; nil sem invariantes).
+func Evaluate(sc scenario.Scenario, windows []load.Window, events []store.FaultEvent, invs []store.InvariantRun) Verdict {
+	v := evaluateSLO(sc, windows, events)
+	addInvariants(&v, sc, invs)
+	return v
+}
+
+func evaluateSLO(sc scenario.Scenario, windows []load.Window, events []store.FaultEvent) Verdict {
 	slo := sc.EffectiveSLO()
-	v := Verdict{SLO: slo, Faults: []FaultResult{}, Checks: []Check{}}
+	v := Verdict{SLO: slo, Faults: []FaultResult{}, Checks: []Check{}, Invariants: []InvariantResult{}}
 	if len(windows) == 0 {
 		v.Grade = GradeNoData
 		v.Notes = append(v.Notes, "a execução não tem métricas")

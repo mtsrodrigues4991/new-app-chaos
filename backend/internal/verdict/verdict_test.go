@@ -24,7 +24,7 @@ func TestLoadOnlyAllGood(t *testing.T) {
 	for i := int64(0); i < 30; i++ {
 		ws = append(ws, win(i, 100, 0))
 	}
-	v := Evaluate(sc, ws, nil)
+	v := Evaluate(sc, ws, nil, nil)
 	if v.Score != 100 || v.Grade != GradeResilient || len(v.Checks) != 2 || !v.Checks[0].Pass || !v.Checks[1].Pass {
 		t.Fatalf("veredito inesperado: %+v", v)
 	}
@@ -44,7 +44,7 @@ func TestKillWithRecovery(t *testing.T) {
 		}
 	}
 	ev := []store.FaultEvent{{FaultID: "k", Type: scenario.FaultKillRestart, State: store.FaultReverted, AppliedAt: f(20), RevertedAt: f(30)}}
-	v := Evaluate(sc, ws, ev)
+	v := Evaluate(sc, ws, ev, nil)
 	if len(v.Faults) != 1 {
 		t.Fatalf("esperava 1 falha: %+v", v)
 	}
@@ -75,7 +75,7 @@ func TestChaosOnlyUsesProbe(t *testing.T) {
 		ws = append(ws, load.Window{T: i, Probe: p})
 	}
 	ev := []store.FaultEvent{{FaultID: "l", Type: scenario.FaultLatency, State: store.FaultReverted, AppliedAt: f(10), RevertedAt: f(20)}}
-	v := Evaluate(sc, ws, ev)
+	v := Evaluate(sc, ws, ev, nil)
 	r := v.Faults[0]
 	if r.During.InSLO != 0 || r.RecoverySeconds == nil || *r.RecoverySeconds != 0 || r.Score != 30 {
 		t.Fatalf("falha: %+v", r)
@@ -96,7 +96,7 @@ func TestNoRecoveryBeforeEnd(t *testing.T) {
 		ws = append(ws, win(i, p95, 0))
 	}
 	ev := []store.FaultEvent{{FaultID: "c", Type: scenario.FaultCPUStress, State: store.FaultReverted, AppliedAt: f(10), RevertedAt: f(15)}}
-	v := Evaluate(sc, ws, ev)
+	v := Evaluate(sc, ws, ev, nil)
 	if v.Faults[0].Recovered || v.Faults[0].Score != 0 {
 		t.Fatalf("não deveria ter recuperado: %+v", v.Faults[0])
 	}
@@ -115,7 +115,7 @@ func TestChecksSLO(t *testing.T) {
 		}
 		ws = append(ws, w)
 	}
-	v := Evaluate(sc, ws, nil)
+	v := Evaluate(sc, ws, nil, nil)
 	if v.Overall.InSLO != 10 || v.Score != 50 {
 		t.Fatalf("metade dos segundos com 10%% de conferências reprovadas: %+v", v.Overall)
 	}

@@ -67,7 +67,11 @@ func (s *Server) runData(ctx context.Context, id string) (analysis.RunData, erro
 	if err != nil {
 		return analysis.RunData{}, err
 	}
-	return analysis.RunData{Run: run, Windows: ws, Events: evs, Verdict: verdict.Evaluate(run.Scenario, ws, evs), Diagnostics: diag,
+	invs, err := s.Store.Invariants(ctx, id)
+	if err != nil {
+		return analysis.RunData{}, err
+	}
+	return analysis.RunData{Run: run, Windows: ws, Events: evs, Verdict: verdict.Evaluate(run.Scenario, ws, evs, invs), Diagnostics: diag,
 		Versions: versions, Summary: sum}, nil
 }
 

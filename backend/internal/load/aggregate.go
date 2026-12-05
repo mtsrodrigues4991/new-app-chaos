@@ -34,6 +34,11 @@ type Window struct {
 	Probe *Probe `json:"probe,omitempty"`
 	// Pods são as réplicas do alvo no Kubernetes (nulo no Docker).
 	Pods *PodCount `json:"pods,omitempty"`
+	// Avaliações de invariantes concluídas no segundo (ver internal/invariant): total,
+	// violadas e inconclusivas. O detalhe de cada uma fica no registro das invariantes.
+	InvChecks       int `json:"invChecks,omitempty"`
+	InvViolations   int `json:"invViolations,omitempty"`
+	InvInconclusive int `json:"invInconclusive,omitempty"`
 }
 
 // PodCount são os pods do Deployment alvo num segundo.
@@ -56,6 +61,7 @@ type bucket struct {
 	hasVUs   bool
 	hasStats bool
 	hasProbe bool
+	hasInv   bool
 }
 
 // Aggregator junta os resumos do k6 e as estatísticas do container em janelas de 1 segundo.
@@ -123,6 +129,19 @@ func (a *Aggregator) AddProbe(ts time.Time, p Probe) {
 	b.w.Probe, b.hasProbe = &p, true
 }
 
+// AddInvariant registra uma avaliação de invariante concluída no instante ts.
+func (a *Aggregator) AddInvariant(ts time.Time, violated, inconclusive bool) {
+	b := a.bucket(int64(ts.Sub(a.start) / time.Second))
+	b.hasInv = true
+	b.w.InvChecks++
+	if violated {
+		b.w.InvViolations++
+	}
+	if inconclusive {
+		b.w.InvInconclusive++
+	}
+}
+
 // Flush devolve, em ordem, as janelas anteriores a "before" (em segundos desde o início)
 // e as remove do agregador. Use before = MaxSecond para esvaziar tudo.
 func (a *Aggregator) Flush(before int64) []Window {
@@ -137,9 +156,10 @@ func (a *Aggregator) Flush(before int64) []Window {
 	for _, s := range secs {
 		b := a.buckets[s]
 		delete(a.buckets, s)
-		if !b.hasLoad && !b.hasProbe {
+		if !b.hasLoad && !b.hasProbe && !b.hasInv {
 			// Segundo sem resumo do k6 nem sonda (antes do primeiro ou depois do último período):
-			// mostrar latência e RPS zerados seria enganoso, então a janela fica de fora.
+			// mostrar latência e RPS zerados seria enganoso, então a janela fica de fora. Uma
+			// avaliação de invariante sozinha mantém a janela (a violação precisa aparecer).
 			continue
 		}
 		if b.hasVUs {
