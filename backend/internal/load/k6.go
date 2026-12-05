@@ -284,7 +284,7 @@ export default function () {
   const headers = Object.assign({}, e.headers || {});
   const sent = withAuth(headers, false, '');
   const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
-  const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: headers, timeout: TIMEOUT });
+  const res = http.request(e.method, BASE_URL + e.path, e.body || null, { headers: withJSONType(headers, e.body), timeout: TIMEOUT });
   const s = res.status;
   afterAuth(sent, s);
   countStatus(s);
@@ -425,6 +425,16 @@ function extract(e, res, body) {
   else { const b = body(); v = b === undefined ? undefined : lookup(b, e.path).values[0]; }
   return v === undefined || v === null ? undefined : typeof v === 'object' ? JSON.stringify(v) : v;
 }
+// withJSONType põe Content-Type: application/json numa requisição com corpo que não declara o
+// tipo (o k6 manda corpo de texto sem tipo, e APIs como o Spring respondem 415). É o mesmo
+// padrão do executor de passos do backend (stepexec), para que o passo testado no editor e a
+// carga mandem a mesma requisição.
+function withJSONType(headers, body) {
+  if (body === null || body === undefined || body === '') return headers;
+  for (const k in headers) if (k.toLowerCase() === 'content-type') return headers;
+  headers['Content-Type'] = 'application/json';
+  return headers;
+}
 // --- login dos usuários virtuais ---
 const loginReqs = new Counter('login_reqs');
 const loginFail = new Counter('login_fail');
@@ -437,8 +447,9 @@ function doLogin(u) {
   for (const d of st.set) vars[d.name] = render(d.value, vars);
   const headers = {};
   for (const k in st.headers) headers[k] = render(st.headers[k], vars);
-  const res = http.request(st.method, BASE_URL + render(st.path, vars), st.body ? render(st.body, vars) : null,
-    { headers: headers, timeout: TIMEOUT, responseType: 'text' });
+  const payload = st.body ? render(st.body, vars) : null;
+  const res = http.request(st.method, BASE_URL + render(st.path, vars), payload,
+    { headers: withJSONType(headers, payload), timeout: TIMEOUT, responseType: 'text' });
   let parsed = null;
   const body = () => {
     if (parsed === null) { try { parsed = { v: res.json() }; } catch (e) { parsed = { v: undefined }; } }
@@ -543,8 +554,9 @@ export default function () {
     for (const k in st.headers) headers[k] = render(st.headers[k], vars);
     const sent = withAuth(headers, st.noAuth, st.user);
     const steady = exec.instance.currentTestRunDuration >= WARMUP_MS;
-    const res = http.request(st.method, BASE_URL + render(st.path, vars), st.body ? render(st.body, vars) : null,
-      { headers: headers, timeout: TIMEOUT, responseType: st.needBody ? 'text' : 'none' });
+    const payload = st.body ? render(st.body, vars) : null;
+    const res = http.request(st.method, BASE_URL + render(st.path, vars), payload,
+      { headers: withJSONType(headers, payload), timeout: TIMEOUT, responseType: st.needBody ? 'text' : 'none' });
     const s = res.status;
     afterAuth(sent, s);
     countStatus(s);

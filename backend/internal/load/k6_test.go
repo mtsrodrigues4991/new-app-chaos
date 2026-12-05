@@ -124,3 +124,20 @@ func TestScriptTooBig(t *testing.T) {
 		t.Fatalf("esperava erro de tamanho: %v", err)
 	}
 }
+
+// Corpo sem Content-Type vai como JSON (o k6 manda texto sem tipo e o Spring responde 415): login,
+// passos das jornadas e endpoints simples passam pelo mesmo ajuste.
+func TestScriptJSONContentType(t *testing.T) {
+	js, err := Script(scenario.Scenario{
+		Target:    scenario.Target{BaseURL: "http://alvo:8080"},
+		Mode:      scenario.ModeLoad,
+		Endpoints: []scenario.Endpoint{{Method: "POST", Path: "/x", Body: "{}", Weight: 1}},
+		Profile:   scenario.Profile{Type: scenario.ProfilePlateau, VUs: 1, DurationSeconds: 10},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(js, "withJSONType(headers,"); n != 3 {
+		t.Fatalf("withJSONType deveria estar nas 3 requisições (login, jornada, endpoint): %d", n)
+	}
+}
