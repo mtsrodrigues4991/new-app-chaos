@@ -85,7 +85,14 @@ export type Journey = { name: string; weight: number; steps: Step[] };
 // (e de novo depois de um 401) e manda header: value em cada requisição. {{usuario}} e {{senha}}
 // valem no login; o que ele guarda (ex.: {{token}}, {{conta}}) vale em todos os passos.
 export type Credential = { username: string; password: string; onlyAs?: boolean }; // onlyAs: só para o "entrar como"
-export type Auth = { users: Credential[]; login: Step; header: string; value: string };
+export type Auth = {
+  users: Credential[];
+  login: Step;
+  header: string;
+  value: string;
+  usersPerRun?: number; // > 0: cada execução usa a próxima faixa de N usuários
+  offset?: number; // onde começou a faixa desta execução (preenchido pelo app)
+};
 
 // Catálogo de rotas do alvo (OpenAPI importado) e a cobertura dele pelo cenário.
 export type Operation = {
@@ -604,6 +611,7 @@ export type HypothesisPlan = {
   profile?: Profile;
   keep?: string[];
   users?: { username: string; password: string }[];
+  usersPerRun?: number;
   journeys?: Journey[];
   invariants?: Invariant[]; // regras só do experimento, conferidas durante a execução (Etapa 2)
   faults?: Fault[];

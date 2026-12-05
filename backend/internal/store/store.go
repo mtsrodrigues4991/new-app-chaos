@@ -244,6 +244,13 @@ func (s *Store) GetRun(ctx context.Context, id string) (Run, error) {
 	return r, err
 }
 
+// CountRuns conta as execuções já registradas de um cenário.
+func (s *Store) CountRuns(ctx context.Context, scenarioID string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE scenario_id = ?`, scenarioID).Scan(&n)
+	return n, err
+}
+
 // ListRuns lista as execuções mais recentes; scenarioID vazio lista todas.
 func (s *Store) ListRuns(ctx context.Context, scenarioID string, limit int) ([]Run, error) {
 	q := `SELECT ` + runCols + ` FROM runs`

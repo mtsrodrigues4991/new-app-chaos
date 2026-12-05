@@ -539,6 +539,23 @@ export function AuthEditor({ auth, onChange }: { auth: Auth; onChange: (a: Auth)
         {n} usuário{n === 1 ? '' : 's'}
         {noPassword > 0 && ` · ${noPassword} sem senha`}
       </div>
+      <label className="small" style={{ marginTop: 8 }} title="Para alvo com estado que se esgota (ex.: limite de chaves por conta): cada execução começa com contas novas">
+        <span>Usuários por execução (0 = todos)</span>
+        <input
+          type="number"
+          className="narrow"
+          min={0}
+          max={n}
+          value={auth.usersPerRun ?? 0}
+          onChange={(e) => onChange({ ...auth, usersPerRun: Math.max(0, Number(e.target.value) || 0) })}
+        />
+      </label>
+      {(auth.usersPerRun ?? 0) > 0 && (
+        <p className="muted small">
+          Cada execução usa {auth.usersPerRun} usuário(s) da lista, a partir de onde a execução anterior parou (os usuários virtuais se repartem entre eles), e dá
+          a volta depois de {Math.floor(n / (auth.usersPerRun ?? 1))} execução(ões).
+        </p>
+      )}
       <details className="small" style={{ marginTop: 6 }}>
         <summary>Gerar uma sequência (ex.: carga0001 a carga0500)</summary>
         <div className="row">

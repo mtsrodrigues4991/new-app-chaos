@@ -31,6 +31,10 @@ type Plan struct {
 	// Users são usuários do alvo acrescentados ao login do cenário só para o "entrar como" dos
 	// passos (ex.: a vítima de um teste de acesso a recurso de outra pessoa). Pedem login no cenário.
 	Users []scenario.Credential `json:"users,omitempty"`
+	// UsersPerRun faz cada execução usar a próxima faixa de N usuários do login (contas novas a
+	// cada execução, para sintoma que depende de estado que se esgota, como um limite por conta).
+	// 0 = o do cenário base.
+	UsersPerRun int `json:"usersPerRun,omitempty"`
 	// Invariants são invariantes só do experimento (Etapa 2), somadas às do cenário base: uma
 	// regra conferida durante a execução, com prova (ex.: "maria nunca lê a chave do joão").
 	// O critério invariant_violations conta as violações.
@@ -75,10 +79,16 @@ func (p Plan) Apply(base scenario.Scenario) (scenario.Scenario, error) {
 	if p.ProbePath != "" {
 		sc.ProbePath = p.ProbePath
 	}
+	if (len(p.Users) > 0 || p.UsersPerRun > 0) && base.Auth == nil {
+		return sc, errors.New("o plano mexe nos usuários do login, mas o cenário não tem login dos usuários virtuais")
+	}
+	if p.UsersPerRun > 0 {
+		a := *base.Auth
+		a.UsersPerRun = p.UsersPerRun
+		sc.Auth = &a
+		base.Auth = &a // os usuários extras abaixo partem desta cópia
+	}
 	if len(p.Users) > 0 {
-		if base.Auth == nil {
-			return sc, errors.New("o plano acrescenta usuários, mas o cenário não tem login dos usuários virtuais")
-		}
 		a := *base.Auth
 		a.Users = append([]scenario.Credential(nil), base.Auth.Users...)
 		for _, u := range p.Users {

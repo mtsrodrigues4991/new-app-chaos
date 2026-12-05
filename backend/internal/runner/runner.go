@@ -134,6 +134,15 @@ func (m *Manager) Start(ctx context.Context, sc scenario.Scenario) (store.Run, e
 		return store.Run{}, err
 	}
 
+	if sc.Auth != nil && sc.Auth.UsersPerRun > 0 {
+		// Faixa de usuários desta execução: anda a cada execução do cenário (experimentos e
+		// hipóteses rodam com o id do cenário base, então contam também).
+		n, err := m.Store.CountRuns(ctx, sc.ID)
+		if err != nil {
+			log.Printf("contando as execuções do cenário %s: %v", sc.ID, err)
+		}
+		sc.Auth = sc.Auth.ForRun(n)
+	}
 	m.mu.Lock()
 	// No MVP, uma execução por vez: o gerador de carga e o alvo dividem a mesma máquina.
 	if len(m.runs) > 0 {
