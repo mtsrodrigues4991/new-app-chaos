@@ -222,7 +222,7 @@ export default function InvariantEditor({
                       type="number"
                       className="narrow"
                       min={1}
-                      max={Math.max(1, Math.min(300, duration - 1))}
+                      max={Math.max(1, Math.min(300, Math.floor(duration / 3)))}
                       value={inv.everySeconds || 2}
                       onChange={(e) => setInv(i, { everySeconds: Math.max(1, Number(e.target.value)) })}
                     />

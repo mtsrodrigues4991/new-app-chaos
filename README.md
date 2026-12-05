@@ -27,6 +27,7 @@ e uma análise da IA dizendo o que quebrou, por quê e onde corrigir no código.
 | 📈 **Carga** | Monte os endpoints, ou jornadas com passos em sequência, login dos usuários virtuais, dados gerados e conferências da resposta (importe a collection do Postman), e o perfil (rampa, patamar, pico), em usuários virtuais ou em requisições por segundo fixas. O k6 roda e os gráficos aparecem ao vivo: latência p50/p95/p99, RPS, erros, CPU e memória do alvo. |
 | 💥 **Caos** | Arraste falhas numa linha do tempo: latência, perda de pacotes, CPU, memória e kill. No Kubernetes também falhas de disco, DNS e HTTP, inclusive em dependências como o Postgres. |
 | 🎯 **Veredito** | SLOs editáveis e uma nota de resiliência de 0 a 100 (inspirada no Resiliency Score do krkn), sem IA e reproduzível. |
+| 🛡️ **Invariantes** | Regras que valem sempre, conferidas durante as falhas e sob carga: sem token nunca 2xx, um usuário nunca lê o recurso de outro (BOLA), limite e unicidade do estado. Cada violação guarda a requisição e a resposta como prova e limita a nota. |
 | 🤖 **IA** | Relatório sob demanda com ponto de quebra, causas e correções que apontam arquivo e linha do seu repositório. Compara com uma execução de referência e tem chat por execução. |
 | ⚖️ **Antes e depois** | Experimento A/B: o mesmo teste contra duas versões, repetido e intercalado, com decisão estatística (melhorou, piorou, sem diferença ou inconclusivo) e teste A/A para medir o ruído do ambiente. |
 | 🔧 **Correção** | Uma sugestão da IA vira um patch conferido e, depois que uma pessoa aprova, um PR em rascunho: aplicado num pod isolado, com o build e os testes do repositório passando antes. Depois o app re-testa a versão do PR contra a atual e comenta o resultado estatístico no PR. O merge é sempre seu. |
@@ -248,6 +249,8 @@ docs/                especificação e funcionalidades
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
 - **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
 - **Etapa 4, gate de release:** `nac gate` + workflow reutilizável `.github/workflows/nac-gate.yml`, decisão sem IA (piora estatística ou SLO que passa na base e reprova na candidata), login do CI pelo token OIDC do GitHub Actions e histórico em "Gates". Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#gate-de-release-no-ci).
+
+- **Etapa 2, invariantes sob carga e caos:** regras sem tolerância (autenticação, BOLA, consistência, tratamento de erro) conferidas pelo backend durante a execução e no fim, com a prova de cada violação, a fase e a falha ativa; viram conferências do veredito e limitam a nota. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#invariantes-regras-que-valem-sempre).
 
 ### 📋 Backlog
 

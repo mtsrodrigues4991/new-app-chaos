@@ -24,7 +24,7 @@ Em vez da lista de endpoints, o cenário pode usar **jornadas**: receitas que o 
 1. **Antes de enviar, defina:** variáveis com coringas, como `celular = {{$celular}}`.
 2. **O que enviar:** método, caminho, corpo e cabeçalhos, com coringas (`/api/v1/pix-keys/{{id}}`).
 3. **Guardar da resposta:** um campo do JSON (`id`, `dados.itens[0].id`) ou um cabeçalho (`Location`) vira variável para os passos seguintes. Se o valor não vier, a jornada para ali e isso conta como conferência reprovada.
-4. **Conferir:** status (`200`, `200,201` ou `2xx`), campo do JSON, corpo ou cabeçalho, com "igual a", "contém", "casa a expressão", "não está vazio", "está vazio" ou "existe". `[*]` confere todos os itens de uma lista (`[*].tipoChave igual a cnpj`). Com uma conferência de status, ela substitui o critério padrão: um passo que espera 422 passa com 422.
+4. **Conferir:** status (`200`, `200,201` ou `2xx`), campo do JSON, corpo ou cabeçalho, com "igual a", "diferente de", "contém", "casa a expressão", "não está vazio", "está vazio" ou "existe"; em listas do JSON, também "tem no máximo N itens" e "sem repetidos". `[*]` confere todos os itens de uma lista (`[*].tipoChave igual a cnpj`). Status "diferente de 2xx" é o "nunca 2xx" dos testes de segurança. Com uma conferência de status, ela substitui o critério padrão: um passo que espera 422 passa com 422.
 
 Coringas: `{{variavel}}`; geradores novos a cada uso `{{$celular}}`, `{{$cpf}}`, `{{$cnpj}}` (com dígitos verificadores válidos), `{{$email}}`, `{{$uuid}}`, `{{$sufixo}}`, `{{$digits:8}}`, `{{$randomInt}}`, `{{$timestamp}}`, `{{$vu}}`, `{{$iter}}`; filtros `{{cnpj|mascara}}` (CPF, CNPJ e celular com pontuação), `|maiusculo`, `|minusculo`, `|url`. Um passo marcado "só na primeira iteração" (ex.: login) roda uma vez por usuário virtual, e o que ele guarda vale para as iterações seguintes.
 
@@ -37,6 +37,21 @@ Dois controles por passo servem para testes de segurança: **Sem login** manda a
 Com taxa de chegada, cada chegada é uma **jornada inteira**: a taxa é de jornadas por segundo, e os VUs pré-alocados precisam cobrir a duração de uma jornada. Os passos ganham números próprios como os endpoints (até 60) e servem de métrica nos experimentos A/B.
 
 **Importar collection do Postman** (v2.0/v2.1): cada pasta de primeiro nível vira uma jornada, e os passos de outras pastas de que ela depende (ex.: o POST que cria o `id` usado na consulta) entram no começo dela, para cada jornada rodar sozinha. O importador não executa os scripts: ele reconhece os padrões comuns. `pm.collectionVariables.set('celular', ...)` na pré-requisição vira gerador pelo nome e pela expressão (`celularMascarado` vira `{{celular|mascara}}`); `pm.response.to.have.status(N)` e `pm.expect(<campo do JSON>).to.eql/include/match/...` viram conferências; `pm.collectionVariables.set('id', pm.response.json().id)` vira "guardar da resposta"; autenticação Bearer e API key no cabeçalho viram cabeçalho. Com autenticação Bearer na collection e um login que guarda o token, o login vira o **login dos usuários virtuais** (o usuário da collection entra na lista), as requisições marcadas "No Auth" ficam "sem login", e o login de um segundo usuário cujo token vai no cabeçalho de outras requisições vira um usuário "só para entrar como", com esses passos entrando como ele. O que não dá para traduzir (template literal, conferência dentro de `if`, tempo de resposta) aparece como aviso. Na collection do itau-case-pix, 45 requisições viram 7 jornadas com 89 conferências e 4 avisos; o login da maria vira o login dos usuários virtuais e o do joao, "entrar como" na jornada "Login e dono por recurso".
+
+## Invariantes (regras que valem sempre)
+
+Um SLO tem tolerância (p95 ≤ 500 ms em 99% dos segundos). Uma **invariante** não tem: é uma regra que precisa valer o tempo todo, inclusive durante as falhas e sob carga, e uma única resposta que a contraria basta para reprová-la. Exemplos: "sem token válido, nunca 2xx", "o joão nunca lê a chave da maria" (BOLA/IDOR), "uma conta nunca passa do limite de chaves", "entrada inválida nunca vira 500".
+
+Cada invariante tem uma **categoria** (autenticação, acesso a recurso de outro usuário, consistência do estado, tratamento de erro ou outra), uma **preparação** opcional que roda uma vez (ex.: a maria cadastra uma chave e o id fica guardado) e os **passos de avaliação**, que são passos de jornada com as mesmas conferências, "sem login" e "entrar como". O editor tem modelos prontos (sem token, usuário que lê o recurso de outro, entrada inválida, lista dentro do limite e sem repetidos) para ajustar ao alvo.
+
+- **Quando:** durante a execução (a cada N s, padrão 2 s, do início ao fim, em todos os modos, inclusive só caos), só no fim (depois que as falhas foram revertidas e a carga parou, esperando o alvo responder por até 60 s) ou os dois. A avaliação do fim é a que prova o estado depois do caos ("nenhuma conta ficou com mais de 20 chaves").
+- **Quem confere:** o próprio backend, em Go, com a mesma semântica de coringas e conferências do script do k6 (`internal/stepexec`), e não o k6: cada avaliação precisa da prova individual, a requisição e a resposta.
+- **Resultado de cada avaliação:** mantida, **violada** (o alvo respondeu e uma conferência reprovou; a resposta é a prova) ou **sem prova** (sem resposta, 502, 503 ou 504, ou a preparação ou o login falharam). Indisponibilidade é assunto dos SLOs: ela não prova nem refuta a regra.
+- **Na tela da execução:** um indicador "invariantes violadas" ao vivo, um gráfico de avaliações por segundo (mantidas, violadas, sem prova) alinhado às faixas das falhas, e na aba Resumo uma tabela por invariante com a fase em que quebrou (linha de base, durante a falha, recuperação, fim), a falha ativa e as provas: as primeiras 5 violações e 3 avaliações sem prova, com método, caminho, status, usuário, começo da resposta e a conferência reprovada.
+- **No veredito:** cada invariante vira uma conferência própria ("invariante: <nome>"), aprovada só se não houve violação e houve pelo menos 3 avaliações mantidas (ou a do fim, para as "só no fim"); um segundo com violação conta como fora dos SLOs; e **qualquer invariante violada limita a nota a 69 (frágil)**, qualquer que seja a latência. O gate de release (Etapa 4) e os experimentos leem essas conferências.
+- **Na IA:** o veredito com as provas e as colunas `inv_*` na série por segundo; ela explica quando e em que fase a regra quebrou e aponta a causa provável no código.
+
+Exemplo no itau-case-pix (Etapa 2): com usuários de carga criando chaves na mesma conta ao mesmo tempo, a invariante "conta PJ nunca passa de 20 chaves" quebra, porque o serviço conta as chaves e depois insere, sem trava (`PixKeyService.incluir`): duas requisições veem 19 e as duas gravam. Cenário e roteiro em [docs/etapa2/](etapa2/).
 
 ## Execução
 
@@ -172,6 +187,7 @@ Cada cenário tem SLOs editáveis, com sugestão de p95 ≤ 500 ms e erro ≤ 1%
 - com falhas, a nota é 20% linha de base (tempo fora das falhas) + 80% média das falhas; sem falhas, é a porcentagem dos segundos dentro dos SLOs;
 - 90 ou mais = resiliente, 70 a 89 = atenção, abaixo de 70 = frágil. Pesos em `backend/internal/verdict`.
 - Segundos sem nenhuma resposta (alvo fora do ar) aparecem como lacuna nos gráficos e contam como fora dos SLOs. O timeout por requisição é configurável (padrão 10 s).
+- Invariantes: um segundo com violação conta como fora dos SLOs, cada invariante é uma conferência própria e uma violação limita a nota a 69 (ver [Invariantes](#invariantes-regras-que-valem-sempre)).
 
 ## Análise com IA, sob demanda
 

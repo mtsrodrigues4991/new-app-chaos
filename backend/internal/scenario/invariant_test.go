@@ -33,7 +33,7 @@ func TestValidateInvariants(t *testing.T) {
 		"pelo menos uma conferência": func(s *Scenario) { s.Invariants[0].Check[0].Asserts = nil },
 		"não foi definida antes":     func(s *Scenario) { s.Invariants[0].Setup = nil },
 		"categoria desconhecida":     func(s *Scenario) { s.Invariants[0].Kind = "x" },
-		"menor que a duração":        func(s *Scenario) { s.Invariants[0].EverySeconds = 30 },
+		"precisa de pelo menos 33 s": func(s *Scenario) { s.Invariants[0].EverySeconds = 11 },
 		"pede o login":               func(s *Scenario) { s.Auth = nil },
 		"id repetido":                func(s *Scenario) { s.Invariants = append(s.Invariants, s.Invariants[0]) },
 		"\"no máximo\" pede um número": func(s *Scenario) {

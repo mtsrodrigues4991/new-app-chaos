@@ -83,6 +83,9 @@ const (
 	MaxInvariants = 20
 	// MaxInvariantSteps limita os passos (preparação + avaliação) de uma invariante.
 	MaxInvariantSteps = 10
+	// MinInvariantEvaluations é o mínimo de avaliações aprovadas para uma invariante conferida
+	// durante a execução, sem violação, ser dada como mantida (poucas respostas não provam nada).
+	MinInvariantEvaluations = 3
 )
 
 // EffectiveWhen trata vazio como durante.
@@ -147,8 +150,8 @@ func validateInvariants(invs []Invariant, auth *Auth, duration int) []string {
 		}
 		if inv.EverySeconds < 0 || inv.EverySeconds > 300 {
 			errs = append(errs, in+": intervalo entre avaliações deve estar entre 1 s e 300 s")
-		} else if inv.During() && inv.Every() >= duration {
-			errs = append(errs, in+": o intervalo entre avaliações deve ser menor que a duração da execução")
+		} else if inv.During() && inv.Every()*MinInvariantEvaluations > duration {
+			errs = append(errs, fmt.Sprintf("%s: com avaliações a cada %d s, a execução precisa de pelo menos %d s para ter %d avaliações", in, inv.Every(), inv.Every()*MinInvariantEvaluations, MinInvariantEvaluations))
 		}
 		if len(inv.Check) == 0 {
 			errs = append(errs, in+": adicione pelo menos um passo de avaliação")

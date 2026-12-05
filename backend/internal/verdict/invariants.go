@@ -14,9 +14,8 @@ import (
 const MaxScoreWithViolation = 69
 
 // MinConclusive é o mínimo de avaliações aprovadas para uma invariante conferida durante a
-// execução, sem violação, ser dada como mantida. Abaixo disso ela fica inconclusiva: poucas
-// respostas não provam nada.
-const MinConclusive = 3
+// execução, sem violação, ser dada como mantida. Abaixo disso ela fica inconclusiva.
+const MinConclusive = scenario.MinInvariantEvaluations
 
 // InvariantStatus resume a invariante na execução.
 type InvariantStatus string
@@ -218,7 +217,14 @@ func invariantCheck(r InvariantResult) Check {
 			c.Actual += fmt.Sprintf(" (%d sem resposta do alvo)", r.Inconclusive)
 		}
 	default:
-		c.Actual = fmt.Sprintf("inconclusiva: %d avaliações conclusivas de %d (o alvo não respondeu ou a preparação falhou)", r.Held, r.Evaluations)
+		switch {
+		case r.Evaluations == 0:
+			c.Actual = "inconclusiva: nenhuma avaliação (a execução terminou antes)"
+		case r.Inconclusive == 0:
+			c.Actual = fmt.Sprintf("inconclusiva: só %d avaliação(ões) aprovada(s); são precisas %d (aumente a duração ou diminua o intervalo)", r.Held, MinConclusive)
+		default:
+			c.Actual = fmt.Sprintf("inconclusiva: %d aprovada(s) e %d sem prova de %d avaliações (o alvo não respondeu ou a preparação falhou)", r.Held, r.Inconclusive, r.Evaluations)
+		}
 	}
 	return c
 }

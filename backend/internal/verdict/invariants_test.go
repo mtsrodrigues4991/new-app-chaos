@@ -6,8 +6,8 @@ import (
 
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/load"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/scenario"
-	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/store"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/stepexec"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/store"
 )
 
 func invScenario() scenario.Scenario {
