@@ -87,6 +87,7 @@ const metricInfo: Record<string, { label: string; unit: string }> = {
   probe_failures: { label: 'sondas com falha', unit: '' },
   recovery_seconds: { label: 'tempo de recuperação', unit: ' s' },
   score: { label: 'nota de resiliência', unit: '' },
+  invariant_violations: { label: 'violações da invariante', unit: '' },
 };
 
 const opText: Record<string, string> = { gt: '>', gte: '≥', lt: '<', lte: '≤' };
@@ -539,7 +540,7 @@ export function HypothesisDetail({ id }: { id: string }) {
               <button
                 disabled={!!busy}
                 onClick={() => act('regression', async () => setRegression(await api.hypothesisRegression(h.id)))}
-                title="Salva o experimento como um cenário comum, para rodar de novo à mão, num A/B ou como teste de regressão"
+                title="Salva o experimento como um cenário comum, para rodar de novo à mão, num A/B ou no gate de release: lá, o sintoma voltar na candidata barra o PR"
               >
                 <Icon name="scenario" size={16} />
                 {busy === 'regression' ? 'Salvando…' : 'Salvar como cenário de regressão'}
@@ -884,6 +885,29 @@ function PlanView({ plan, derived }: { plan: HypothesisPlan; derived?: Scenario 
         </>
       )}
 
+      {(plan.invariants ?? []).length > 0 && (
+        <>
+          <h3>Invariantes do experimento</h3>
+          <p className="muted small">
+            Regras conferidas por um cliente próprio durante a carga e as falhas, com a prova guardada na execução (somam-se às do cenário).
+          </p>
+          {plan.invariants!.map((inv, i) => (
+            <div key={i} className="hyp-invariant">
+              <p className="small">
+                <code className="hyp-chip">{inv.id || `h${i + 1}`}</code> <b>{inv.name}</b>
+                <span className="muted">
+                  {' · '}
+                  {inv.when === 'end' ? 'no fim' : inv.when === 'both' ? 'durante e no fim' : `a cada ${inv.everySeconds || 2} s`}
+                  {inv.description ? ` · ${inv.description}` : ''}
+                </span>
+              </p>
+              {(inv.setup ?? []).length > 0 && <JourneyView noWeight j={{ name: 'Preparação (uma vez)', weight: 1, steps: inv.setup! }} />}
+              <JourneyView noWeight j={{ name: 'Conferência', weight: 1, steps: inv.check ?? [] }} />
+            </div>
+          ))}
+        </>
+      )}
+
       <h3>Falhas</h3>
       {(plan.faults ?? []).length === 0 ? (
         <p className="muted small">Nenhuma falha: o experimento só aplica carga.</p>
@@ -961,11 +985,11 @@ function PlanView({ plan, derived }: { plan: HypothesisPlan; derived?: Scenario 
   );
 }
 
-function JourneyView({ j }: { j: Journey }) {
+function JourneyView({ j, noWeight }: { j: Journey; noWeight?: boolean }) {
   return (
     <div className="hyp-journey">
       <div>
-        <b>{j.name}</b> <span className="muted small">peso {j.weight}</span>
+        <b>{j.name}</b> {!noWeight && <span className="muted small">peso {j.weight}</span>}
       </div>
       <ol className="small">
         {j.steps.map((s, i) => (

@@ -200,3 +200,60 @@ func TestApplyAddsVictimUser(t *testing.T) {
 		t.Fatalf("usuário extra errado: %+v (base %+v)", sc.Auth.Users, b.Auth.Users)
 	}
 }
+
+// Invariantes no plano (Etapa 2): somam-se às do cenário e o critério conta as violações, na
+// execução inteira ou só enquanto a falha esteve ativa.
+func TestInvariantViolations(t *testing.T) {
+	inv := scenario.Invariant{ID: "i1", Name: "sem token não passa", Kind: scenario.InvariantAuth,
+		Check: []scenario.Step{{Name: "sem token", Method: "GET", Path: "/pix-keys", NoAuth: true,
+			Asserts: []scenario.Assertion{{Source: scenario.AssertStatus, Op: scenario.OpEquals, Value: "401"}}}}}
+	p := Plan{
+		Mode:       scenario.ModeBoth,
+		Invariants: []scenario.Invariant{inv},
+		Faults:     []scenario.Fault{{ID: "lat", Type: scenario.FaultLatency, StartSeconds: 20, DurationSeconds: 20, Params: map[string]string{"latency": "500"}}},
+		Criteria: []Criterion{
+			{Metric: MetricInvariants, Scope: ScopeFault, Fault: "lat", Request: "sem token não passa", Op: OpGT, Value: 0},
+			{Metric: MetricInvariants, Scope: ScopeRun, Op: OpGT, Value: 0},
+		},
+	}
+	b := base()
+	sc, err := p.Apply(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sc.Invariants) != 1 || len(b.Invariants) != 0 {
+		t.Fatalf("invariantes: %+v / base %+v", sc.Invariants, b.Invariants)
+	}
+	d := runData(sc, 100, 300, 300, 0)
+	d.Invariants = []store.InvariantRun{{ID: "i1", Evals: []store.InvariantEval{
+		{T: 5, Outcome: store.InvariantHeld}, {T: 25, Outcome: store.InvariantViolated}, {T: 30, Outcome: store.InvariantViolated},
+		{T: 50, Outcome: store.InvariantHeld}, {T: 61, Outcome: store.InvariantHeld, Final: true}}}}
+	ev := Evaluate(p.Criteria, d)
+	if !ev.Reproduced || *ev.Results[0].Measured != 2 || *ev.Results[1].Measured != 2 {
+		t.Fatalf("violações: %+v", ev.Results)
+	}
+	// Só fora da falha: na falha a regra foi conferida e valeu, na execução não.
+	d.Invariants[0].Evals[1].T, d.Invariants[0].Evals[2].T = 45, 50
+	ev = Evaluate(p.Criteria, d)
+	if ev.Reproduced || !ev.Results[0].Unknown || !ev.Results[1].Holds {
+		t.Fatalf("sem avaliação durante a falha, o trecho não foi medido: %+v", ev.Results)
+	}
+	d.Invariants[0].Evals = append(d.Invariants[0].Evals, store.InvariantEval{T: 30, Outcome: store.InvariantHeld})
+	ev = Evaluate(p.Criteria, d)
+	if ev.Reproduced || ev.Results[0].Measured == nil || *ev.Results[0].Measured != 0 || !ev.Results[1].Holds {
+		t.Fatalf("fora da falha: %+v", ev.Results)
+	}
+	// Sem avaliação conclusiva, não dá para medir.
+	d.Invariants = nil
+	if ev := Evaluate(p.Criteria, d); !ev.Results[1].Unknown || ev.Reproduced {
+		t.Fatalf("sem avaliações: %+v", ev.Results)
+	}
+	// Critério de invariante sem invariante no cenário, ou com uma que não existe.
+	if _, err := (Plan{Criteria: []Criterion{{Metric: MetricInvariants, Scope: ScopeRun, Op: OpGT}}}).Apply(base()); err == nil {
+		t.Fatal("invariant_violations sem invariantes deveria ser recusado")
+	}
+	p.Criteria[0].Request = "outra"
+	if _, err := p.Apply(base()); err == nil || !strings.Contains(err.Error(), "outra") {
+		t.Fatalf("invariante inexistente: %v", err)
+	}
+}

@@ -382,3 +382,33 @@ func TestRecoverEndsInterruptedGates(t *testing.T) {
 		t.Fatalf("gate: %+v", got)
 	}
 }
+
+type symptoms struct{ block bool }
+
+func (s symptoms) Recheck(_ context.Context, scenarioID string, _ experiment.Experiment) (bool, bool, string, error) {
+	if scenarioID != "s1" {
+		return false, false, "", nil
+	}
+	return true, s.block, "o sintoma da hipótese \"pool pequeno\" voltou na candidata", nil
+}
+
+// Cenário de regressão de uma hipótese (Etapa 3): mesmo sem a métrica piorar, o sintoma voltar barra.
+func TestGateBlocksWhenTheHypothesisSymptomReturns(t *testing.T) {
+	ok := map[string]bool{"conferências aprovadas": true}
+	m, _, _, ex := setup(t, gateScenario("s1", "regressão", true))
+	m.Symptoms = symptoms{block: true}
+	ex.results["regressão"] = exp(stats.NoDifference, append(repeat(5, run("A", ok)), repeat(5, run("B", ok))...)...)
+	g, err := m.Start(context.Background(), Request{Repo: "dono/app", Base: base, Head: head}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g = waitDone(t, m, g.ID)
+	if g.Decision != Blocked || !strings.Contains(strings.Join(g.Results[0].Reasons, " "), "voltou na candidata") {
+		t.Fatalf("gate: %+v", g.Results[0])
+	}
+	m.Symptoms = symptoms{block: false}
+	g, _ = m.Start(context.Background(), Request{Repo: "dono/app", Base: base, Head: head}, "")
+	if g = waitDone(t, m, g.ID); g.Decision != Approved {
+		t.Fatalf("sem o sintoma, aprova: %+v", g)
+	}
+}

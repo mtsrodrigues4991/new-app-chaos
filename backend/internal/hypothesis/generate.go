@@ -74,6 +74,17 @@ type wireJourney struct {
 	Steps  []wireStep `json:"steps"`
 }
 
+type wireInvariant struct {
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Kind         string     `json:"kind"`
+	Description  string     `json:"description"`
+	When         string     `json:"when"`
+	EverySeconds int        `json:"everySeconds"`
+	Setup        []wireStep `json:"setup"`
+	Check        []wireStep `json:"check"`
+}
+
 type wireFault struct {
 	ID                   string   `json:"id"`
 	Type                 string   `json:"type"`
@@ -97,6 +108,7 @@ type wirePlan struct {
 	Keep        []string           `json:"keep"`
 	Users       []wireKV           `json:"users"`
 	Journeys    []wireJourney      `json:"journeys"`
+	Invariants  []wireInvariant    `json:"invariants"`
 	Faults      []wireFault        `json:"faults"`
 	ProbePath   string             `json:"probePath"`
 	Criteria    []oracle.Criterion `json:"criteria"`
@@ -199,9 +211,19 @@ func genSchema(sc scenario.Scenario) map[string]any {
 		"metric":  enum("Métrica", metricNames()...),
 		"scope":   enum("Trecho: steady (janela estável do k6), fault (enquanto a falha esteve ativa; recovery_seconds é o depois), run (execução inteira)", "steady", "fault", "run"),
 		"fault":   str("Id da falha (scope fault); vazio nos outros"),
-		"request": str("Só scope steady: \"MÉTODO /caminho\" exatamente como no cenário do experimento, \"Jornada › Passo\", ou o nome de uma jornada (só checks_failed/checks_failed_pct); vazio = todas"),
+		"request": str("Scope steady: \"MÉTODO /caminho\" exatamente como no cenário do experimento, \"Jornada › Passo\", ou o nome de uma jornada (só checks_failed/checks_failed_pct). Em invariant_violations (scope run ou fault): o id ou o nome da invariante. Vazio = todas"),
 		"op":      enum("Comparação", "gt", "gte", "lt", "lte"),
 		"value":   map[string]any{"type": "number", "description": "Limite (ms, %, segundos ou contagem)"},
+	})
+	inv := obj(map[string]any{
+		"id":           str("Id curto da invariante, citado no critério invariant_violations (ex.: i1)"),
+		"name":         str("A regra em poucas palavras (ex.: \"maria não lê a chave do joão\")"),
+		"kind":         enum("Categoria", "auth", "access", "consistency", "errors", "custom"),
+		"description":  str("O que se quer provar, em uma frase"),
+		"when":         enum("during: a cada everySeconds durante a execução; end: uma vez no fim; both: as duas", "during", "end", "both"),
+		"everySeconds": integer("Intervalo entre avaliações (2 a 5); 0 = o padrão"),
+		"setup":        arr(step, "Passos que rodam uma vez antes (ex.: o dono cria o recurso que o outro vai tentar ler); o que extraem vale no check"),
+		"check":        arr(step, "Passos de cada avaliação, com as conferências do comportamento CORRETO: uma conferência reprovada é uma violação"),
 	})
 	plan := obj(map[string]any{
 		"mode": enum("load (só carga), chaos (só falhas, com sonda) ou both", "load", "chaos", "both"),
@@ -215,6 +237,7 @@ func genSchema(sc scenario.Scenario) map[string]any {
 		"users":       arr(kv, "Usuários do alvo (name = usuário, value = senha) acrescentados ao login só para o \"entrar como\"; use os de teste que o código ou o seed mostram. Vazio se não precisa"),
 		"keep":        arr(str(""), "Requisições do cenário base mantidas: \"MÉTODO /caminho\" de um endpoint ou o nome de uma jornada; vazio = todas"),
 		"journeys":    arr(obj(map[string]any{"name": str("Nome da jornada"), "weight": integer("Peso relativo"), "steps": arr(step, "Passos em ordem")}), "Jornadas novas, só deste experimento"),
+		"invariants":  arr(inv, "Invariantes só deste experimento: regras conferidas por um cliente próprio durante a carga e as falhas, com prova; vazio se não precisa"),
 		"faults":      arr(fault, "Falhas do experimento (uma por vez, sem sobreposição); vazio = nenhuma"),
 		"probePath":   str("Endpoint da sonda no modo chaos (ex.: /actuator/health); vazio = o do cenário"),
 		"criteria":    arr(crit, "O sintoma: a suspeita se confirma numa execução quando TODOS os critérios valem"),
@@ -254,6 +277,7 @@ Como escrever o experimento (plan):
 - Critérios: descrevem o SINTOMA, não o comportamento correto. Ex.: "p95 durante a falha f1 > 2000" (falta de timeout), "p95 na janela estável > 800" ou "error_rate > 5" (pool pequeno), "recovery_seconds > 30" (recuperação lenta), "checks_failed > 0" numa jornada de segurança. Calibre os limites pelo SLO do cenário e pela execução de referência, quando vier: o limite precisa separar o sintoma do comportamento normal com folga, senão o resultado vira ruído.
 - Login: se o cenário tem "auth", cada usuário virtual já faz o login e manda o cabeçalho em todos os passos; {{token}} e o que o login guarda valem nos passos. Não escreva passo de login. Para agir como outra pessoa, use "user" no passo (um usuário do login ou de plan.users); para testar rota sem token, use "noAuth": true. Sem "auth" no cenário, "user" não funciona.
 - Segurança: escreva uma jornada que faz o que um usuário mal-intencionado faria com a própria API (ex.: logar como um usuário e pedir o recurso de outro; chamar sem o cabeçalho Authorization) e confira o comportamento CORRETO (status 401, 403 ou 404; corpo sem stack trace). A conferência reprova quando a falha de segurança existe, e o critério é checks_failed > 0 naquela jornada (request = nome da jornada). Use os usuários e dados de teste que o código ou o cenário mostram. Nada destrutivo, nada de payload de exploração (injeção, XSS, travamento), e carga baixa (rate de 1 a 5) nesses experimentos: a prova é a resposta errada, não o volume.
+- Invariantes (segurança e consistência SOB carga e caos): quando a pergunta é "a regra continua valendo enquanto o alvo está sob pressão ou com uma dependência falhando?", use plan.invariants em vez de uma jornada da carga. Uma invariante é conferida por um cliente próprio a cada everySeconds, durante a execução inteira, com a prova (requisição e resposta) guardada; o setup cria o que for preciso (ex.: o dono cria a chave) e o check confere o comportamento correto (ex.: outro usuário pede a chave e recebe 403 ou 404). O critério é invariant_violations > 0 (scope run, ou scope fault com a falha, para "quebra durante a falha"; request = id da invariante). Exemplos: autorização que falha aberta quando o banco ou o cache cai, limite de chaves que estoura sob concorrência, erro 5xx que vaza detalhe interno durante a falha. A carga pode ser a do cenário (keep vazio) e a invariante vem por cima.
 - Coringas: {{variavel}} (definida em set ou guardada em extract), geradores {{$celular}}, {{$cpf}}, {{$cnpj}}, {{$email}}, {{$uuid}}, {{$sufixo}}, {{$digits:N}}, {{$randomInt}}, {{$timestamp}}, {{$vu}}, {{$iter}}; filtros {{x|mascara}}, |maiusculo, |minusculo, |url.
 - repetitions: 2 (3 quando o sintoma esperado for pequeno perto do ruído).
 
@@ -436,6 +460,25 @@ func toDraft(w wireHypothesis, br *coderepo.Browser) Draft {
 	return d
 }
 
+func toSteps(ws []wireStep) []scenario.Step {
+	var out []scenario.Step
+	for _, s := range ws {
+		st := scenario.Step{Name: s.Name, Method: s.Method, Path: s.Path, Body: s.Body, Headers: kvMap(s.Headers), Once: s.Once,
+			User: strings.TrimSpace(s.User), NoAuth: s.NoAuth}
+		for _, v := range s.Set {
+			st.Set = append(st.Set, scenario.VarDef{Name: v.Name, Value: v.Value})
+		}
+		for _, e := range s.Extract {
+			st.Extract = append(st.Extract, scenario.Extract{Name: e.Name, From: scenario.ExtractSource(e.From), Path: e.Path})
+		}
+		for _, a := range s.Asserts {
+			st.Asserts = append(st.Asserts, scenario.Assertion{Name: a.Name, Source: scenario.AssertSource(a.Source), Path: a.Path, Op: scenario.AssertOp(a.Op), Value: a.Value})
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
 func toPlan(w wirePlan) oracle.Plan {
 	p := oracle.Plan{Mode: scenario.Mode(w.Mode), Keep: w.Keep, ProbePath: w.ProbePath, Criteria: w.Criteria, Repetitions: w.Repetitions}
 	if w.Profile.DurationSeconds > 0 {
@@ -449,21 +492,13 @@ func toPlan(w wirePlan) oracle.Plan {
 	}
 	for _, j := range w.Journeys {
 		jj := scenario.Journey{Name: j.Name, Weight: max(j.Weight, 1)}
-		for _, s := range j.Steps {
-			st := scenario.Step{Name: s.Name, Method: s.Method, Path: s.Path, Body: s.Body, Headers: kvMap(s.Headers), Once: s.Once,
-				User: strings.TrimSpace(s.User), NoAuth: s.NoAuth}
-			for _, v := range s.Set {
-				st.Set = append(st.Set, scenario.VarDef{Name: v.Name, Value: v.Value})
-			}
-			for _, e := range s.Extract {
-				st.Extract = append(st.Extract, scenario.Extract{Name: e.Name, From: scenario.ExtractSource(e.From), Path: e.Path})
-			}
-			for _, a := range s.Asserts {
-				st.Asserts = append(st.Asserts, scenario.Assertion{Name: a.Name, Source: scenario.AssertSource(a.Source), Path: a.Path, Op: scenario.AssertOp(a.Op), Value: a.Value})
-			}
-			jj.Steps = append(jj.Steps, st)
-		}
+		jj.Steps = toSteps(j.Steps)
 		p.Journeys = append(p.Journeys, jj)
+	}
+	for _, i := range w.Invariants {
+		p.Invariants = append(p.Invariants, scenario.Invariant{ID: i.ID, Name: i.Name, Kind: scenario.InvariantKind(i.Kind),
+			Description: i.Description, When: scenario.InvariantWhen(i.When), EverySeconds: i.EverySeconds,
+			Setup: toSteps(i.Setup), Check: toSteps(i.Check)})
 	}
 	for _, f := range w.Faults {
 		ff := scenario.Fault{ID: f.ID, Type: scenario.FaultType(f.Type), StartSeconds: f.StartSeconds, DurationSeconds: f.DurationSeconds,

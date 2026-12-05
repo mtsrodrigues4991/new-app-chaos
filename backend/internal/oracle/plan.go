@@ -31,6 +31,10 @@ type Plan struct {
 	// Users são usuários do alvo acrescentados ao login do cenário só para o "entrar como" dos
 	// passos (ex.: a vítima de um teste de acesso a recurso de outra pessoa). Pedem login no cenário.
 	Users []scenario.Credential `json:"users,omitempty"`
+	// Invariants são invariantes só do experimento (Etapa 2), somadas às do cenário base: uma
+	// regra conferida durante a execução, com prova (ex.: "maria nunca lê a chave do joão").
+	// O critério invariant_violations conta as violações.
+	Invariants []scenario.Invariant `json:"invariants,omitempty"`
 	// Faults substituem as falhas do cenário base (vazio = nenhuma falha).
 	Faults []scenario.Fault `json:"faults,omitempty"`
 	// ProbePath é o endpoint da sonda no modo só caos; vazio = o do cenário.
@@ -84,6 +88,20 @@ func (p Plan) Apply(base scenario.Scenario) (scenario.Scenario, error) {
 			}
 		}
 		sc.Auth = &a
+	}
+	if len(p.Invariants) > 0 {
+		sc.Invariants = append([]scenario.Invariant(nil), base.Invariants...)
+		for i, inv := range p.Invariants {
+			if inv.ID == "" {
+				inv.ID = fmt.Sprintf("h%d", i+1)
+			}
+			for _, b := range base.Invariants {
+				if b.ID == inv.ID {
+					return sc, fmt.Errorf("a invariante %q do plano já existe no cenário base", inv.ID)
+				}
+			}
+			sc.Invariants = append(sc.Invariants, inv)
+		}
 	}
 	sc.Faults = append([]scenario.Fault(nil), p.Faults...)
 	for i := range sc.Faults {

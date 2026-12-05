@@ -168,6 +168,7 @@ func main() {
 	hyps.Recover(context.Background())
 	srv.Hypotheses = hyps
 	fixes.Hypotheses = hyps // correções de hipóteses: re-teste com o experimento e o oráculo delas
+	gates.Symptoms = hyps   // cenário de regressão de uma hipótese: o sintoma voltar barra o gate
 	// Grafana pelo próprio app (/grafana), sem port-forward: só com a observabilidade ligada.
 	if g := os.Getenv("OBS_GRAFANA_PROXY"); g != "" {
 		h, err := api.GrafanaProxy(g)

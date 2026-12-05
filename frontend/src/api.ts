@@ -605,6 +605,7 @@ export type HypothesisPlan = {
   keep?: string[];
   users?: { username: string; password: string }[];
   journeys?: Journey[];
+  invariants?: Invariant[]; // regras só do experimento, conferidas durante a execução (Etapa 2)
   faults?: Fault[];
   probePath?: string;
   criteria: Criterion[];

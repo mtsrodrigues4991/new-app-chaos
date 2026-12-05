@@ -55,25 +55,9 @@ func (m *Manager) Judge(ctx context.Context, id, fixID string, e experiment.Expe
 	if err != nil {
 		return "", "", err
 	}
-	c := FixCheck{FixID: fixID, ExperimentID: e.ID, TrialsA: []oracle.Evaluation{}, TrialsB: []oracle.Evaluation{}, CheckedAt: time.Now().UTC()}
-	for _, ar := range e.Runs {
-		if ar.RunID == "" || ar.Warmup {
-			continue
-		}
-		run, err := m.Store.GetRun(ctx, ar.RunID)
-		if err != nil {
-			return "", "", fmt.Errorf("lendo a execução %s: %w", ar.RunID, err)
-		}
-		d, err := LoadRun(ctx, m.Store, run)
-		if err != nil {
-			return "", "", fmt.Errorf("lendo a execução %s: %w", ar.RunID, err)
-		}
-		ev := oracle.Evaluate(h.Plan.Criteria, d)
-		if ar.Arm == experiment.ArmB {
-			c.TrialsB = append(c.TrialsB, ev)
-		} else {
-			c.TrialsA = append(c.TrialsA, ev)
-		}
+	c := FixCheck{FixID: fixID, ExperimentID: e.ID, CheckedAt: time.Now().UTC()}
+	if c.TrialsA, c.TrialsB, err = m.evaluateArms(ctx, h.Plan.Criteria, e); err != nil {
+		return "", "", err
 	}
 	reps := h.Plan.Reps()
 	c.A, c.B = oracle.Decide(c.TrialsA, reps), oracle.Decide(c.TrialsB, reps)
@@ -104,4 +88,66 @@ func judge(a, b oracle.Decision) (FixOutcome, string) {
 		return FixInconclusive, "o sintoma não apareceu na versão corrigida, mas também não se repetiu na atual: o re-teste não mostra o problema. " + sides
 	}
 	return FixInconclusive, "o sintoma não teve um resultado firme na versão corrigida. " + sides
+}
+
+// evaluateArms aplica os critérios às execuções de A e de B de um experimento (sem as de aquecimento).
+func (m *Manager) evaluateArms(ctx context.Context, criteria []oracle.Criterion, e experiment.Experiment) (a, b []oracle.Evaluation, err error) {
+	a, b = []oracle.Evaluation{}, []oracle.Evaluation{}
+	for _, ar := range e.Runs {
+		if ar.RunID == "" || ar.Warmup {
+			continue
+		}
+		run, err := m.Store.GetRun(ctx, ar.RunID)
+		if err != nil {
+			return a, b, fmt.Errorf("lendo a execução %s: %w", ar.RunID, err)
+		}
+		d, err := LoadRun(ctx, m.Store, run)
+		if err != nil {
+			return a, b, fmt.Errorf("lendo a execução %s: %w", ar.RunID, err)
+		}
+		ev := oracle.Evaluate(criteria, d)
+		if ar.Arm == experiment.ArmB {
+			b = append(b, ev)
+		} else {
+			a = append(a, ev)
+		}
+	}
+	return a, b, nil
+}
+
+// Recheck é o oráculo de uma hipótese no gate de release: se o cenário é o de regressão de uma
+// hipótese, aplica os critérios dela às duas versões. Barra quando o sintoma aparece na candidata
+// (B) e não na base (A): o problema voltou. Se aparece nos dois, já existia e não é deste PR.
+// applies=false: o cenário não é de regressão de nenhuma hipótese.
+func (m *Manager) Recheck(ctx context.Context, scenarioID string, e experiment.Experiment) (applies, block bool, reason string, err error) {
+	hs, err := m.List(ctx, "", "", 500)
+	if err != nil {
+		return false, false, "", err
+	}
+	var h *Hypothesis
+	for i := range hs {
+		if hs[i].RegressionScenarioID == scenarioID {
+			h = &hs[i]
+			break
+		}
+	}
+	if h == nil || len(h.Plan.Criteria) == 0 {
+		return false, false, "", nil
+	}
+	ta, tb, err := m.evaluateArms(ctx, h.Plan.Criteria, e)
+	if err != nil {
+		return true, false, "", err
+	}
+	reps := h.Plan.Reps()
+	da, db := oracle.Decide(ta, reps), oracle.Decide(tb, reps)
+	name := fmt.Sprintf("hipótese %q", h.Title)
+	switch {
+	case db.Outcome == oracle.Confirmed && da.Outcome != oracle.Confirmed:
+		return true, true, fmt.Sprintf("o sintoma da %s voltou na candidata (%s; na base: %s)", name, db.Reason, da.Reason), nil
+	case db.Outcome == oracle.Confirmed:
+		return true, false, fmt.Sprintf("o sintoma da %s aparece na base e na candidata: já existia, não é regressão deste PR", name), nil
+	case db.Outcome == oracle.Refuted:
+		return true, false, fmt.Sprintf("o sintoma da %s não apareceu na candidata (%s)", name, db.Reason), nil
+	}
+	return true, false, fmt.Sprintf("o sintoma da %s não teve resultado firme na candidata (%s)", name, db.Reason), nil
 }
