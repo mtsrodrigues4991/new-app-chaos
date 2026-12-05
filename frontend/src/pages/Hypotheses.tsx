@@ -852,6 +852,15 @@ function PlanView({ plan, derived }: { plan: HypothesisPlan; derived?: Scenario 
                 </dd>
               </>
             )}
+            {(plan.usersPerRun ?? 0) > 0 && (
+              <>
+                <dt>Contas por execução</dt>
+                <dd>
+                  {plan.usersPerRun} usuário(s) do login por execução, sempre uma faixa nova{' '}
+                  <span className="muted small">(o estado da anterior não interfere)</span>
+                </dd>
+              </>
+            )}
             <dt>Requisições mantidas</dt>
             <dd>
               {plan.keep?.length ? (

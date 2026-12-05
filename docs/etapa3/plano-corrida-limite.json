@@ -1,0 +1,25 @@
+{
+  "mode": "load",
+  "profile": { "type": "plateau", "rate": 20, "vus": 40, "durationSeconds": 60, "warmupSeconds": 10 },
+  "usersPerRun": 5,
+  "keep": ["Cadastra chave na própria conta"],
+  "journeys": [
+    {
+      "name": "Confere o limite",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "lista a própria conta",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta={{conta}}",
+          "asserts": [
+            { "name": "no máximo 20 chaves (PJ)", "source": "json", "path": "[*]", "op": "count_max", "value": "20" },
+            { "name": "valores sem repetição", "source": "json", "path": "[*].valorChave", "op": "unique" }
+          ]
+        }
+      ]
+    }
+  ],
+  "criteria": [{ "metric": "checks_failed", "scope": "steady", "request": "Confere o limite", "op": "gt", "value": 0 }],
+  "repetitions": 2
+}

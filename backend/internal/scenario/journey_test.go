@@ -122,7 +122,8 @@ func TestRedacted(t *testing.T) {
 		sc.Auth.Users = append(sc.Auth.Users, Credential{Username: "carga" + string(rune('a'+i)), Password: "x"})
 	}
 	r := sc.Redacted()
-	if r.Auth.UsersTotal != 12 || len(r.Auth.Users) != 5 || r.Auth.Users[0].Password != "***" || r.Auth.Users[1].OnlyAs != true {
+	// 5 usuários virtuais + o de "entrar como" (maria), que a IA precisa conhecer.
+	if r.Auth.UsersTotal != 12 || len(r.Auth.Users) != 6 || r.Auth.Users[0].Password != "***" || r.Auth.Users[1].OnlyAs != true {
 		t.Fatalf("cópia sem senhas: %+v", r.Auth)
 	}
 	if sc.Auth.Users[0].Password != "carga123" || len(sc.Auth.Users) != 12 || sc.Auth.UsersTotal != 0 {
@@ -163,5 +164,26 @@ func TestCoverage(t *testing.T) {
 	}
 	if (Scenario{}).CoverageOf() != nil {
 		t.Fatal("sem catálogo não há cobertura")
+	}
+}
+
+// Usuários por execução: a faixa anda a cada execução e dá a volta no fim da lista.
+func TestAuthForRun(t *testing.T) {
+	a := authOK() // carga0001 + maria (só "entrar como")
+	for i := range 9 {
+		a.Users = append(a.Users, Credential{Username: "u" + string(rune('a'+i)), Password: "x"})
+	}
+	if a.ForRun(3) != a {
+		t.Fatal("sem usersPerRun, o login não muda")
+	}
+	a.UsersPerRun = 4 // 10 usuários virtuais
+	for n, want := range map[int]int{0: 0, 1: 4, 2: 8, 3: 2} {
+		if got := a.ForRun(n); got.Offset != want || a.Offset != 0 {
+			t.Errorf("execução %d: offset %d, esperava %d", n, got.Offset, want)
+		}
+	}
+	a.UsersPerRun = 11
+	if errs := validateAuth(a); len(errs) == 0 || !strings.Contains(strings.Join(errs, ";"), "por execução") {
+		t.Fatalf("mais usuários por execução do que na lista: %v", errs)
 	}
 }

@@ -470,6 +470,12 @@ type Auth struct {
 	// "Bearer {{token}}").
 	Header string `json:"header"`
 	Value  string `json:"value"`
+	// UsersPerRun > 0: cada execução usa a próxima faixa de N usuários da lista (os usuários
+	// virtuais se repartem entre eles), em vez de sempre os mesmos. Serve para alvo com estado que
+	// se esgota (ex.: limite de chaves por conta): toda execução começa com contas novas. 0 = todos.
+	UsersPerRun int `json:"usersPerRun,omitempty"`
+	// Offset é onde começa a faixa desta execução; o app preenche ao disparar (fica no registro).
+	Offset int `json:"offset,omitempty"`
 	// UsersTotal só aparece na cópia sem senhas (Redacted), que leva só as primeiras credenciais.
 	UsersTotal int `json:"usersTotal,omitempty"`
 }
@@ -480,6 +486,30 @@ type Credential struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	OnlyAs   bool   `json:"onlyAs,omitempty"`
+}
+
+// Pool conta os usuários que viram usuário virtual (os que não são só para "entrar como").
+func (a *Auth) Pool() int {
+	n := 0
+	for _, u := range a.Users {
+		if !u.OnlyAs {
+			n++
+		}
+	}
+	return n
+}
+
+// ForRun devolve a cópia do login para a n-ésima execução do cenário (contada de 0): com
+// UsersPerRun, a faixa anda N usuários por execução e dá a volta no fim da lista.
+func (a *Auth) ForRun(n int) *Auth {
+	if a == nil || a.UsersPerRun <= 0 {
+		return a
+	}
+	c := *a
+	if pool := a.Pool(); pool > 0 {
+		c.Offset = (n * a.UsersPerRun) % pool
+	}
+	return &c
 }
 
 // MaxAuthUsers limita as credenciais de um cenário (o script do k6 leva todas e tem limite de
@@ -514,6 +544,9 @@ func validateAuth(a *Auth) []string {
 	}
 	if len(a.Users) > MaxAuthUsers {
 		errs = append(errs, fmt.Sprintf("login: no máximo %d usuários", MaxAuthUsers))
+	}
+	if a.UsersPerRun < 0 || (pool > 0 && a.UsersPerRun > pool) {
+		errs = append(errs, fmt.Sprintf("login: usuários por execução deve ficar entre 0 (todos) e %d", pool))
 	}
 	seen := map[string]bool{}
 	for i, u := range a.Users {
@@ -560,14 +593,21 @@ func (s Scenario) Redacted() Scenario {
 	a := *s.Auth
 	const keep = 5
 	a.UsersTotal = len(a.Users)
-	n := min(keep, len(a.Users))
-	a.Users = make([]Credential, n)
-	for i := range n {
-		c := s.Auth.Users[i]
+	// Os primeiros usuários virtuais e todos os de "entrar como" (poucos, e a IA precisa deles
+	// para escrever um teste de acesso a recurso de outro usuário).
+	a.Users = []Credential{}
+	pool := 0
+	for _, c := range s.Auth.Users {
+		if !c.OnlyAs {
+			if pool >= keep {
+				continue
+			}
+			pool++
+		}
 		if c.Password != "" {
 			c.Password = "***"
 		}
-		a.Users[i] = c
+		a.Users = append(a.Users, c)
 	}
 	s.Auth = &a
 	return s

@@ -1,0 +1,76 @@
+# Etapa 3: hipóteses a partir do código
+
+A IA lê o código do alvo e levanta **suspeitas** nos três eixos (desempenho, resiliência, segurança).
+Cada suspeita vem com um **experimento executável** (carga, falhas, conferências e invariantes) e
+com **critérios** que descrevem o sintoma. Quem confirma ou refuta é uma regra sem IA, sobre o que
+foi medido. Uma hipótese confirmada vira **correção** (patch → sandbox → PR em rascunho), e o
+re-teste A/B roda **o mesmo experimento** nas versões atual e corrigida, julgado pelos **mesmos
+critérios**: corrigida, não corrigida ou inconclusivo. Salva como cenário de regressão, a hipótese
+entra no **gate de release**: se o sintoma voltar num PR, o gate barra.
+
+Como funciona em detalhe: [docs/funcionalidades.md](../funcionalidades.md#hipóteses-a-partir-do-código-motor-de-prova).
+
+## Cenário base (itau-case-pix)
+
+`scripts/etapa3-cenario.sh` cria o cenário a partir do da Etapa 2, com três diferenças:
+
+- **login com `carga0011` a `carga0500` e 5 usuários por execução**: cada execução começa com
+  5 contas novas (8 usuários virtuais por conta). Sem isso, a segunda execução encontraria as
+  contas já cheias, e a corrida no limite de chaves só aparece enquanto a conta enche;
+- **sem a invariante de limite**, que olha contas fixas. A IA tem que achar o problema no código;
+- **código configurado** para a correção automática e o re-teste: `mvn -B -q verify` em
+  `maven:3.9-eclipse-temurin-17`, build pelo `nac-build.yml` do new-app-chaos e imagem privada
+  `ghcr.io/mtsrodrigues4991/itau-case-pix`.
+
+Plano pronto para a corrida no limite, caso a IA não levante essa suspeita ou proponha um plano pior:
+[`plano-corrida-limite.json`](plano-corrida-limite.json). Cole no "Editar plano" de qualquer
+hipótese de desempenho ou de consistência. Ele faz 5 contas por execução, cadastra chaves a 20
+jornadas/s com 40 usuários virtuais e confere a lista da própria conta (`count_max 20` e
+`unique`). O sintoma é `checks_failed > 0` na jornada "Confere o limite".
+
+## Tempos (para planejar a aula)
+
+| Passo | Tempo |
+|---|---|
+| Gerar hipóteses | 2 a 5 min (1 uso de IA) |
+| Rodar um experimento (2 execuções de 60 s + intervalo) | ~3 min |
+| Propor correção | 1 a 3 min (1 uso de IA) |
+| Aprovar → sandbox (build e testes) → PR | 5 a 10 min |
+| Re-teste A/B (2 builds no CI + 2×(2 aquecimento + 5 a 6) execuções) | 35 a 45 min |
+| Gate com o cenário de regressão | ~35 min |
+
+O re-teste e o gate não cabem ao vivo. Rode tudo **antes** da aula e, na demonstração, faça ao
+vivo só a geração e um experimento. Depois, mostre o ciclo já completo.
+
+## Roteiro da demonstração (~12 min)
+
+1. **Antes da aula** (no mesmo dia, cluster ligado):
+   - `scripts/etapa3-cenario.sh --gerar` (cria o cenário e gera as hipóteses);
+   - rode a hipótese da corrida no limite (ou cole o plano pronto e rode), proponha a correção,
+     aprove, espere o PR e o re-teste; salve como cenário de regressão e marque "gate".
+2. **Mostrar a geração ao vivo** (menu **Hipóteses**, escolher o cenário, "Gerar hipóteses"). Enquanto
+   gera, explicar: a IA navega no código com as mesmas ferramentas da análise (listar, buscar, abrir)
+   e só cita arquivo e linha que abriu. O app confere cada citação no commit.
+3. **Uma hipótese de segurança** (eixo security): o trecho de código, a previsão e o plano com
+   "entra como joao" ou "sem login". Rodar ao vivo (~3 min, carga baixa).
+4. **A hipótese da corrida** (já rodada): decisão "Confirmada, o sintoma apareceu nas 2 execuções
+   válidas", com a tabela de execuções e o que cada critério mediu (ex.: 4 conferências reprovadas
+   em "no máximo 20 chaves").
+5. **A correção**: abrir a tentativa (patch, sandbox, PR em rascunho no pix) e o cartão **Re-teste
+   da correção** na hipótese, com A ("sintoma em 5 de 5") e B ("não apareceu em nenhuma"). O selo
+   fica **Corrigida**. No PR, o comentário traz a tabela estatística e o "Sintoma da hipótese:
+   ✅ Corrigida".
+6. **O gate**: o cenário de regressão no gate de release (Etapa 4). Se um PR futuro tirar a trava, o
+   sintoma volta só na candidata e o gate barra com "o sintoma da hipótese voltou na candidata".
+7. **Desligar** o ambiente (Actions "Azure - Desligar ambiente").
+
+## O que a demonstração prova (e o que não prova)
+
+- A IA **só suspeita**. Confirmar, refutar e "corrigiu" saem de números medidos por uma regra que
+  não usa IA e que se pode reproduzir. Uma suspeita que aparece numa execução e some na outra fica
+  **inconclusiva**, não confirmada.
+- O re-teste mede **o sintoma**, não só a métrica: uma correção que melhora o p95 mas deixa a
+  corrida não passa como "corrigida".
+- Limites: o ambiente efêmero divide o banco com o alvo (A e B usam o mesmo Postgres), então o
+  estado do banco é a fonte de ruído principal (daí os usuários por execução). E 5 a 6 execuções por
+  lado detectam um sintoma que se repete, não um que aparece em 1 de 20.

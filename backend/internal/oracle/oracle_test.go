@@ -257,3 +257,21 @@ func TestInvariantViolations(t *testing.T) {
 		t.Fatalf("invariante inexistente: %v", err)
 	}
 }
+
+func TestApplyUsersPerRun(t *testing.T) {
+	p := Plan{UsersPerRun: 5, Users: []scenario.Credential{{Username: "maria", Password: "m"}}, Criteria: []Criterion{{Metric: MetricP95, Scope: ScopeSteady, Op: OpGT, Value: 800}}}
+	if _, err := p.Apply(base()); err == nil {
+		t.Fatal("usersPerRun sem login no cenário deveria ser recusado")
+	}
+	b := base()
+	b.Auth = &scenario.Auth{Users: []scenario.Credential{{Username: "u1", Password: "x"}, {Username: "u2", Password: "x"}, {Username: "u3", Password: "x"}, {Username: "u4", Password: "x"}, {Username: "u5", Password: "x"}, {Username: "u6", Password: "x"}},
+		Login:  scenario.Step{Name: "login", Method: "POST", Path: "/login", Extract: []scenario.Extract{{Name: "token", From: scenario.FromJSON, Path: "token"}}},
+		Header: "Authorization", Value: "Bearer {{token}}"}
+	sc, err := p.Apply(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.Auth.UsersPerRun != 5 || len(sc.Auth.Users) != 7 || b.Auth.UsersPerRun != 0 || len(b.Auth.Users) != 6 {
+		t.Fatalf("login derivado %+v, base %+v", sc.Auth, b.Auth)
+	}
+}

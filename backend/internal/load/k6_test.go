@@ -104,6 +104,10 @@ func TestScriptAuth(t *testing.T) {
 	wantAll(t, js, `const AUTH = {"header":"Authorization","login":{"name":"","path":"/login"`, `"users":[{"username":"carga0001","password":"carga123"}`,
 		`"value":"Bearer {{token}}"`, `"user":"maria"`, `"noAuth":true`, `new Counter('login_reqs')`, `withAuth(headers, st.noAuth, st.user)`)
 
+	// Faixa de usuários por execução.
+	sc.Auth.UsersPerRun, sc.Auth.Offset = 1, 1
+	wantAll(t, script(t, sc), `"offset":1`, `"usersPerRun":1`, `POOL[(OFFSET + ((exec.vu.idInTest - 1) % SLOTS)) % POOL.length]`)
+
 	sc.Auth = nil
 	sc.Journeys[0].Steps = sc.Journeys[0].Steps[:1]
 	wantAll(t, script(t, sc), `const AUTH = null;`)

@@ -85,7 +85,8 @@ func Script(s scenario.Scenario) (string, error) {
 	authJSON := []byte("null")
 	if s.Auth != nil {
 		login := jsonStep(s.Auth.Login, 0, nil)
-		a := map[string]any{"users": s.Auth.Users, "login": login, "header": s.Auth.Header, "value": s.Auth.Value}
+		a := map[string]any{"users": s.Auth.Users, "login": login, "header": s.Auth.Header, "value": s.Auth.Value,
+			"usersPerRun": s.Auth.UsersPerRun, "offset": s.Auth.Offset}
 		if authJSON, err = json.Marshal(a); err != nil {
 			return "", err
 		}
@@ -457,9 +458,12 @@ function doLogin(u) {
 
 // ensureLogin faz o login quando o usuário virtual ainda não tem token (ou perdeu com um 401).
 // Os usuários marcados "só para entrar como" não viram usuário virtual.
+// Com usersPerRun, esta execução usa só a faixa de usersPerRun usuários a partir de offset.
 const POOL = AUTH ? AUTH.users.filter((u) => !u.onlyAs) : [];
+const SLOTS = AUTH && AUTH.usersPerRun > 0 ? Math.min(AUTH.usersPerRun, POOL.length) : POOL.length;
+const OFFSET = AUTH && AUTH.offset > 0 ? AUTH.offset : 0;
 function ensureLogin() {
-  if (AUTH && authVars === null) authVars = doLogin(POOL[(exec.vu.idInTest - 1) % POOL.length]);
+  if (AUTH && authVars === null) authVars = doLogin(POOL[(OFFSET + ((exec.vu.idInTest - 1) % SLOTS)) % POOL.length]);
 }
 
 // scopeFor devolve as variáveis do login que valem para o cabeçalho do passo: as do usuário
