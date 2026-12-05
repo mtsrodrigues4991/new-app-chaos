@@ -25,7 +25,12 @@ type RunData struct {
 }
 
 // Measure avalia uma execução: se ela vale para a comparação e o que se mediu nela.
-func Measure(arm string, m Metric, d RunData) ArmRun {
+func Measure(arm string, m Metric, d RunData) ArmRun { return measure(arm, m, d, false) }
+
+// MeasureKeepSaturated é Measure sem tirar da conta a execução saturada (Spec.KeepSaturated).
+func MeasureKeepSaturated(arm string, m Metric, d RunData) ArmRun { return measure(arm, m, d, true) }
+
+func measure(arm string, m Metric, d RunData, keepSaturated bool) ArmRun {
 	r := ArmRun{Arm: arm, RunID: d.Run.ID, Status: string(d.Run.Status), Values: map[string]float64{}}
 	sc := d.Run.Scenario
 	for _, v := range d.Versions {
@@ -86,6 +91,8 @@ func Measure(arm string, m Metric, d RunData) ArmRun {
 		switch {
 		case s == nil:
 			return invalid("a execução não tem o resumo do k6")
+		case s.SteadyDropped() > 0 && keepSaturated:
+			r.Saturated = r.Invalid == ""
 		case s.SteadyDropped() > 0:
 			// Descartes só no aquecimento não contam: ele fica fora da janela medida.
 			r.Saturated = r.Invalid == ""

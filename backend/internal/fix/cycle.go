@@ -148,6 +148,10 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 		// estatística basta e o teto fica perto dele, para o re-teste caber numa demonstração.
 		spec.Name = "Correção da hipótese: " + a.Title
 		spec.MinRuns, spec.MaxRuns = stats.MinRuns, stats.MinRuns+1
+		// O sintoma decide: uma correção que serializa (lock) e satura o gerador na taxa do
+		// plano não pode sumir da conta (visto no pix em 05/12: B sem o sintoma em 5 de 5, mas
+		// todas as execuções descartadas por saturação e o re-teste sem decisão).
+		spec.KeepSaturated = true
 	}
 	spec.Normalize()
 	if err := spec.Validate(sc); err != nil {

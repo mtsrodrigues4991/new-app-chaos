@@ -99,6 +99,12 @@ type Spec struct {
 	// ~92 ms nas duas primeiras e ~61 ms depois, com a mesma imagem); o re-teste das correções
 	// sempre compara cópias recém-criadas e usa 2. 0 = todas contam.
 	WarmupRuns int `json:"warmupRuns,omitempty"`
+	// KeepSaturated mantém na conta as execuções em que o gerador descartou requisições (elas
+	// ficam marcadas Saturated). É o re-teste de uma hipótese: quem decide são os critérios do
+	// sintoma (conferências, invariantes), e uma correção que serializa o trabalho (ex.: lock na
+	// conta) deixa B mais lento sob a mesma taxa, sem que isso apague a prova de que o sintoma
+	// sumiu. Num A/B de desempenho comum, a execução saturada continua fora.
+	KeepSaturated bool `json:"keepSaturated,omitempty"`
 }
 
 // Limites e valores sugeridos.

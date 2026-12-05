@@ -328,5 +328,8 @@ func (m *Manager) runOne(ctx context.Context, e Experiment, arm string) (ArmRun,
 	if d.Invariants, err = m.Store.Invariants(bg, run.ID); err != nil {
 		return ArmRun{}, err
 	}
+	if e.KeepSaturated {
+		return MeasureKeepSaturated(arm, e.Metric, d), nil
+	}
 	return Measure(arm, e.Metric, d), nil
 }
