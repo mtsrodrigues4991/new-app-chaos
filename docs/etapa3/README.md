@@ -24,9 +24,14 @@ Como funciona em detalhe: [docs/funcionalidades.md](../funcionalidades.md#hipót
 
 Plano pronto para a corrida no limite, caso a IA não levante essa suspeita ou proponha um plano pior:
 [`plano-corrida-limite.json`](plano-corrida-limite.json). Cole no "Editar plano" de qualquer
-hipótese de desempenho ou de consistência. Ele faz 5 contas por execução, cadastra chaves a 20
-jornadas/s com 40 usuários virtuais e confere a lista da própria conta (`count_max 20` e
-`unique`). O sintoma é `checks_failed > 0` na jornada "Confere o limite".
+hipótese de desempenho ou de consistência. Ele faz 5 contas por execução, cadastra chaves a 200
+jornadas/s com 40 usuários virtuais (8 por conta) por 40 s, com +20 ms de latência entre o pix e o
+Postgres desde o segundo 0 e sem aquecimento, e confere a lista da própria conta (`count_max 20` e
+`unique`). O sintoma é `checks_failed > 0` na jornada "Confere o limite". Por que assim (teste na
+AKS em 05/12): as contas enchem no primeiro segundo, então a pressão tem que estar lá desde o
+início. A 20 jornadas/s a hipótese saiu refutada (0 de 2); a 200 sem latência, inconclusiva (1 de 2);
+com a latência, que alarga a janela entre o `count` e o `insert`, **confirmada** (2 de 2, as 10 contas
+com 21 a 24 chaves).
 
 ## Tempos (para planejar a aula)
 
