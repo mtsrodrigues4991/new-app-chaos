@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/abtest"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/ai"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/api"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/auth"
@@ -15,6 +16,7 @@ import (
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/ephemeral"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/experiment"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/fix"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/gate"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/ghpr"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/kube"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/obs"
@@ -146,6 +148,20 @@ func main() {
 	}
 
 	srv := &api.Server{Docker: dk, Kube: kc, Store: st, Runner: mgr, Experiments: exps, Fixes: fixes, AI: reg, Code: code, Auth: au, Guard: guard}
+	// Gate de release: o CI de um repositório pede, o app constrói base e candidata pelo mesmo
+	// pipeline, mede as duas no ambiente efêmero e aprova ou barra.
+	gates := &gate.Manager{Store: st, Scenarios: st, Experiments: exps, AppURL: os.Getenv("APP_URL"), Check: srv.CheckScenario,
+		Pipeline: &abtest.Pipeline{Envs: envs, Experiments: exps}}
+	if gh.Configured() {
+		gates.Pipeline.Builder, gates.Commenter = gh, gh
+	}
+	gates.Recover(context.Background())
+	srv.Gates = gates
+	if why := gates.Ready(); why != "" {
+		log.Printf("gate de release desligado: %s", why)
+	} else if au.OIDC != nil {
+		log.Printf("gate de release: CI aceito de %v (token OIDC do GitHub Actions, audiência %q)", au.OIDC.Repos, au.OIDC.Audience)
+	}
 	// Grafana pelo próprio app (/grafana), sem port-forward: só com a observabilidade ligada.
 	if g := os.Getenv("OBS_GRAFANA_PROXY"); g != "" {
 		h, err := api.GrafanaProxy(g)

@@ -42,6 +42,9 @@ func newServer(t *testing.T) (*httptest.Server, *Service) {
 	r.Use(s.Middleware)
 	s.Routes(r)
 	r.Get("/api/scenarios", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("[]")) })
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("{}")) }
+	r.HandleFunc("/api/gates", ok)
+	r.HandleFunc("/api/gates/*", ok)
 	r.Get("/grafana/*", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("grafana")) })
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)

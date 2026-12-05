@@ -206,6 +206,9 @@ type CodeRepo struct {
 	// branch onde esse workflow está (padrão: main). Vazio = o workflow é do repositório da aplicação.
 	BuildRepo   string `json:"buildRepo,omitempty"`
 	BuildBranch string `json:"buildBranch,omitempty"`
+	// Gate inclui o cenário no gate de release do repositório: um PR (ou release) que não diz
+	// quais cenários rodar é comparado com a versão de referência em todos os cenários marcados.
+	Gate bool `json:"gate,omitempty"`
 }
 
 // DefaultSLO são os valores sugeridos ao criar um cenário.
