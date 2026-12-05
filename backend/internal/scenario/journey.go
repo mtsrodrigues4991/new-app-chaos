@@ -550,8 +550,10 @@ func validateAuth(a *Auth) []string {
 }
 
 // Redacted devolve uma cópia do cenário para mostrar fora do app (ex.: para a IA): sem as senhas
-// do login e com só as primeiras credenciais da lista (o total vai em UsersTotal).
+// do login, com só as primeiras credenciais da lista (o total vai em UsersTotal) e sem o catálogo.
 func (s Scenario) Redacted() Scenario {
+	// O catálogo de rotas vai resumido na cobertura, não inteiro.
+	s.Catalog = nil
 	if s.Auth == nil {
 		return s
 	}

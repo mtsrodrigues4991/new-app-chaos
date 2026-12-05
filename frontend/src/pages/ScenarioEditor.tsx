@@ -3,6 +3,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { api, Container, defaultSLO, DeploymentInfo, Endpoint, Fault, FaultType, Health, Mode, Platform, ProfileType, Scenario, SLO, openModel, profilePeak, profileStages, targetPlatform } from '../api';
 import JourneyEditor, { AuthEditor, newAuth, newJourney } from '../components/JourneyEditor';
 import InvariantEditor from '../components/InvariantEditor';
+import CatalogPanel from '../components/CatalogPanel';
 import Timeline, { freeSlot } from '../components/Timeline';
 import { faultMeta, faultTypes, newFaultId } from '../faults';
 import { go, query } from '../router';
@@ -458,6 +459,13 @@ export default function ScenarioEditor({ id }: { id?: string }) {
           A aplicação pede login: cada usuário virtual entra com um usuário e manda o token em todas as requisições
         </label>
         {draft.auth && <AuthEditor key={authKey} auth={draft.auth} onChange={(auth) => set({ auth })} />}
+      </fieldset>
+      )}
+
+      {draft.mode !== 'chaos' && (
+      <fieldset>
+        <legend>Rotas do alvo (OpenAPI)</legend>
+        <CatalogPanel draft={draft} onCatalog={(catalog) => set({ catalog })} />
       </fieldset>
       )}
 

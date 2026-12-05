@@ -248,9 +248,11 @@ docs/                especificação e funcionalidades
 
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
 - **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
+- **Etapa 1, fase 3, rotas do alvo (OpenAPI):** catálogo importado do alvo (`/v3/api-docs`) ou de arquivo, com a cobertura do cenário: rotas exercitadas, respostas conferidas e rotas com login testadas sem login e como outro usuário.
 - **Etapa 4, gate de release:** `nac gate` + workflow reutilizável `.github/workflows/nac-gate.yml`, decisão sem IA (piora estatística ou SLO que passa na base e reprova na candidata), login do CI pelo token OIDC do GitHub Actions e histórico em "Gates". Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#gate-de-release-no-ci).
 
 - **Etapa 2, invariantes sob carga e caos:** regras sem tolerância (autenticação, BOLA, consistência, tratamento de erro) conferidas pelo backend durante a execução e no fim, com a prova de cada violação, a fase e a falha ativa; viram conferências do veredito e limitam a nota. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#invariantes-regras-que-valem-sempre).
+- **Etapa 3, fase 1, hipóteses a partir do código:** a IA lê o código e levanta suspeitas nos três eixos (desempenho, resiliência, segurança), cada uma com um experimento executável; o experimento roda contra o alvo e a hipótese sai confirmada, refutada ou inconclusiva por uma regra sem IA. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#hipóteses-a-partir-do-código-motor-de-prova).
 
 ### 📋 Backlog
 
