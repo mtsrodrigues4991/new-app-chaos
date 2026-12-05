@@ -390,11 +390,20 @@ func Generate(ctx context.Context, p ai.Provider, model string, in GenInput) (Ge
 	for attempt := 1; ; attempt++ {
 		r, err := p.Generate(ctx, req)
 		usage = addUsage(usage, r)
+		if err != nil && req.Schema != nil && grammarTooLarge(err) {
+			// A API compila o esquema numa gramática e recusa as grandes demais (o plano tem
+			// passos, invariantes e falhas aninhados). Sem o esquema forçado, o mesmo esquema vai
+			// no pedido como texto e a resposta é conferida aqui.
+			log.Printf("hipóteses: a API recusou o esquema de saída (%v); pedindo o JSON sem esquema forçado", err)
+			req = withoutSchema(req)
+			r, err = p.Generate(ctx, req)
+			usage = addUsage(usage, r)
+		}
 		if err != nil {
 			return GenResult{}, err
 		}
 		w = wireResult{}
-		if err := json.Unmarshal([]byte(r.Text), &w); err != nil {
+		if err := json.Unmarshal([]byte(jsonObject(r.Text)), &w); err != nil {
 			return GenResult{}, fmt.Errorf("a IA devolveu as hipóteses fora do formato: %w", err)
 		}
 		if len(w.Hypotheses) > 0 {
@@ -515,4 +524,27 @@ func toPlan(w wirePlan) oracle.Plan {
 		p.Faults = append(p.Faults, ff)
 	}
 	return p
+}
+
+// grammarTooLarge diz se a API recusou o esquema de saída por ser grande demais para compilar.
+func grammarTooLarge(err error) bool {
+	return strings.Contains(err.Error(), "grammar is too large")
+}
+
+// withoutSchema troca o esquema forçado pelo mesmo esquema escrito no pedido.
+func withoutSchema(req ai.Request) ai.Request {
+	js, _ := json.Marshal(req.Schema)
+	req.Schema = nil
+	req.System += "\n\nFormato da resposta: responda SÓ com um objeto JSON (sem texto antes ou depois, sem bloco de código) que siga este JSON Schema, com todos os campos:\n" + string(js)
+	return req
+}
+
+// jsonObject tira de uma resposta em texto o objeto JSON: sem bloco de código e sem frase antes
+// ou depois. Com o esquema forçado, a resposta já é o objeto.
+func jsonObject(text string) string {
+	t := strings.TrimSpace(text)
+	if i, j := strings.Index(t, "{"), strings.LastIndex(t, "}"); i >= 0 && j > i {
+		return t[i : j+1]
+	}
+	return t
 }
