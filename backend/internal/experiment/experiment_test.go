@@ -448,3 +448,30 @@ func TestMeasureKeepsVerdictChecks(t *testing.T) {
 		t.Fatalf("95%% das conferências aprovadas reprova o SLO de 99%%: %v", r.Checks)
 	}
 }
+
+// Re-teste de hipótese (Spec.KeepSaturated): os dois lados saturam o gerador (caso real do pix
+// em 05/12, lock na conta deixando B mais lento), mas as execuções ficam na conta, marcadas, e o
+// experimento termina em vez de falhar com "nenhuma das seis primeiras execuções valeu".
+func TestKeepSaturatedRunsCount(t *testing.T) {
+	f := &fakeRuns{
+		p95Of:   func(target string, n int) float64 { return around(61, n) },
+		dropped: func(target string, n int) int { return 1390 },
+	}
+	m := setup(t, f)
+	e := start(t, m, Spec{B: slowB, MaxRuns: 6, KeepSaturated: true})
+	if e.Status != Completed {
+		t.Fatalf("deveria terminar: %s %s", e.Status, e.Error)
+	}
+	valid, sat := 0, 0
+	for _, r := range e.Runs {
+		if r.Valid {
+			valid++
+			if r.Saturated {
+				sat++
+			}
+		}
+	}
+	if valid == 0 || sat != valid {
+		t.Fatalf("execuções saturadas deveriam valer, marcadas: %d válidas, %d saturadas", valid, sat)
+	}
+}
