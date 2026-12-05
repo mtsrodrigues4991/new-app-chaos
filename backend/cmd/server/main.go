@@ -18,6 +18,7 @@ import (
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/fix"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/gate"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/ghpr"
+	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/hypothesis"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/kube"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/obs"
 	"github.com/mtsrodrigues4991/new-app-chaos/backend/internal/runner"
@@ -162,6 +163,10 @@ func main() {
 	} else if au.OIDC != nil {
 		log.Printf("gate de release: CI aceito de %v (token OIDC do GitHub Actions, audiência %q)", au.OIDC.Repos, au.OIDC.Audience)
 	}
+	hyps := hypothesis.NewManager(st, mgr, st)
+	hyps.Check = srv.CheckScenario
+	hyps.Recover(context.Background())
+	srv.Hypotheses = hyps
 	// Grafana pelo próprio app (/grafana), sem port-forward: só com a observabilidade ligada.
 	if g := os.Getenv("OBS_GRAFANA_PROXY"); g != "" {
 		h, err := api.GrafanaProxy(g)

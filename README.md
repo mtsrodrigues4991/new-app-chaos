@@ -249,6 +249,8 @@ docs/                especificação e funcionalidades
 - **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
 - **Etapa 4, gate de release:** `nac gate` + workflow reutilizável `.github/workflows/nac-gate.yml`, decisão sem IA (piora estatística ou SLO que passa na base e reprova na candidata), login do CI pelo token OIDC do GitHub Actions e histórico em "Gates". Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#gate-de-release-no-ci).
 
+- **Etapa 3, fase 1, hipóteses a partir do código:** a IA lê o código e levanta suspeitas nos três eixos (desempenho, resiliência, segurança), cada uma com um experimento executável; o experimento roda contra o alvo e a hipótese sai confirmada, refutada ou inconclusiva por uma regra sem IA. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#hipóteses-a-partir-do-código-motor-de-prova).
+
 ### 📋 Backlog
 
 **Próximo**
