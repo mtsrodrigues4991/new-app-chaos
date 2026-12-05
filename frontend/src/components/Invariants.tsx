@@ -17,13 +17,20 @@ function faultLabel(f?: string): string {
 
 export default function InvariantsPanel({ invariants }: { invariants: InvariantResult[] }) {
   const broken = invariants.filter((i) => i.status === 'violada').length;
+  const unproven = invariants.filter((i) => i.status === 'inconclusiva').length;
+  const chip = broken ? 'fragil' : unproven ? 'atencao' : 'resiliente';
+  const chipText = broken
+    ? `${broken} violada${broken === 1 ? '' : 's'}`
+    : unproven
+      ? `${unproven} sem prova suficiente`
+      : 'todas mantidas';
   return (
     <div className="card table-card invariants">
       <div className="card-head" style={{ padding: '16px 20px 0' }}>
         <h2>Invariantes</h2>
-        <span className={`grade-chip ${broken ? 'fragil' : 'resiliente'}`}>
-          <Icon name={broken ? 'alert' : 'check'} size={13} />
-          {broken ? `${broken} violada${broken === 1 ? '' : 's'}` : 'nenhuma violação'}
+        <span className={`grade-chip ${chip}`}>
+          <Icon name={chip === 'resiliente' ? 'check' : 'alert'} size={13} />
+          {chipText}
         </span>
       </div>
       <p className="small muted" style={{ padding: '0 20px' }}>
