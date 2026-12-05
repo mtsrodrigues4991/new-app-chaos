@@ -108,6 +108,12 @@ spec:
             {{- with .Values.appUrl }}
             - { name: APP_URL, value: {{ . | quote }} }
             {{- end }}
+            {{- with .Values.gate.oidcRepos }}
+            - { name: GATE_OIDC_REPOS, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .Values.gate.oidcAudience }}
+            - { name: GATE_OIDC_AUDIENCE, value: {{ . | quote }} }
+            {{- end }}
             - name: ANTHROPIC_API_KEY
               valueFrom:
                 secretKeyRef:

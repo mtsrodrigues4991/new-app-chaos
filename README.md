@@ -24,12 +24,13 @@ e uma análise da IA dizendo o que quebrou, por quê e onde corrigir no código.
 
 | | |
 |---|---|
-| 📈 **Carga** | Monte os endpoints, ou jornadas com passos em sequência, dados gerados e conferências da resposta (importe a collection do Postman), e o perfil (rampa, patamar, pico), em usuários virtuais ou em requisições por segundo fixas. O k6 roda e os gráficos aparecem ao vivo: latência p50/p95/p99, RPS, erros, CPU e memória do alvo. |
+| 📈 **Carga** | Monte os endpoints, ou jornadas com passos em sequência, login dos usuários virtuais, dados gerados e conferências da resposta (importe a collection do Postman), e o perfil (rampa, patamar, pico), em usuários virtuais ou em requisições por segundo fixas. O k6 roda e os gráficos aparecem ao vivo: latência p50/p95/p99, RPS, erros, CPU e memória do alvo. |
 | 💥 **Caos** | Arraste falhas numa linha do tempo: latência, perda de pacotes, CPU, memória e kill. No Kubernetes também falhas de disco, DNS e HTTP, inclusive em dependências como o Postgres. |
 | 🎯 **Veredito** | SLOs editáveis e uma nota de resiliência de 0 a 100 (inspirada no Resiliency Score do krkn), sem IA e reproduzível. |
 | 🤖 **IA** | Relatório sob demanda com ponto de quebra, causas e correções que apontam arquivo e linha do seu repositório. Compara com uma execução de referência e tem chat por execução. |
 | ⚖️ **Antes e depois** | Experimento A/B: o mesmo teste contra duas versões, repetido e intercalado, com decisão estatística (melhorou, piorou, sem diferença ou inconclusivo) e teste A/A para medir o ruído do ambiente. |
 | 🔧 **Correção** | Uma sugestão da IA vira um patch conferido e, depois que uma pessoa aprova, um PR em rascunho: aplicado num pod isolado, com o build e os testes do repositório passando antes. Depois o app re-testa a versão do PR contra a atual e comenta o resultado estatístico no PR. O merge é sempre seu. |
+| 🚦 **Gate de release** | No CI de um PR (GitHub Action reutilizável ou o CLI `nac gate`), a candidata é comparada com a base nos cenários do repositório: aprova, ou barra se piorou ou se quebrou um SLO que passava (conferências e invariantes incluídas). Login do CI sem segredo (token OIDC do GitHub Actions) e histórico no app. |
 | 🔭 **Observabilidade** | Opcional: Grafana com Prometheus, Loki, Tempo e Pyroscope. Heap, GC, traces lentos e profiling entram na análise. |
 
 Detalhes de cada funcionalidade em [docs/funcionalidades.md](docs/funcionalidades.md).
@@ -245,6 +246,8 @@ docs/                especificação e funcionalidades
 - **Etapa 0, o ciclo na nuvem:** AKS com Cilium aplicando a rede do sandbox e do namespace efêmero (teste de isolamento com controle positivo), imagens do alvo privadas no GHCR e o ciclo rodando na AKS com o itau-case-pix. Resultado em [docs/etapa0/](docs/etapa0/).
 
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
+- **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
+- **Etapa 4, gate de release:** `nac gate` + workflow reutilizável `.github/workflows/nac-gate.yml`, decisão sem IA (piora estatística ou SLO que passa na base e reprova na candidata), login do CI pelo token OIDC do GitHub Actions e histórico em "Gates". Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#gate-de-release-no-ci).
 
 - **Etapa 3, fase 1, hipóteses a partir do código:** a IA lê o código e levanta suspeitas nos três eixos (desempenho, resiliência, segurança), cada uma com um experimento executável; o experimento roda contra o alvo e a hipótese sai confirmada, refutada ou inconclusiva por uma regra sem IA. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#hipóteses-a-partir-do-código-motor-de-prova).
 

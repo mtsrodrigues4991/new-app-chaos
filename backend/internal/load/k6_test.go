@@ -81,3 +81,42 @@ func TestScriptJourneys(t *testing.T) {
 		t.Fatalf("script com resto do modo endpoints ou erro de formatação:\n%s", js)
 	}
 }
+
+// Com login, o script leva as credenciais e o passo de login, e cada passo manda o cabeçalho
+// (ou não, com "sem login"; ou o de outro usuário, com "entrar como").
+func TestScriptAuth(t *testing.T) {
+	sc := scenario.Scenario{
+		Target: scenario.Target{Container: "pix", BaseURL: "http://pix:8080"},
+		Auth: &scenario.Auth{
+			Users: []scenario.Credential{{Username: "carga0001", Password: "carga123"}, {Username: "maria", Password: "maria123"}},
+			Login: scenario.Step{Method: "POST", Path: "/login", Body: `{"usuario":"{{usuario}}","senha":"{{senha}}"}`,
+				Extract: []scenario.Extract{{Name: "token", From: scenario.FromJSON, Path: "token"}}},
+			Header: "Authorization", Value: "Bearer {{token}}",
+		},
+		Journeys: []scenario.Journey{{Name: "j", Weight: 1, Steps: []scenario.Step{
+			{Name: "minhas", Method: "GET", Path: "/k"},
+			{Name: "bola", Method: "GET", Path: "/k", User: "maria"},
+			{Name: "anônimo", Method: "GET", Path: "/k", NoAuth: true},
+		}}},
+		Profile: scenario.Profile{Type: scenario.ProfileRamp, VUs: 2, DurationSeconds: 10},
+	}
+	js := script(t, sc)
+	wantAll(t, js, `const AUTH = {"header":"Authorization","login":{"name":"","path":"/login"`, `"users":[{"username":"carga0001","password":"carga123"}`,
+		`"value":"Bearer {{token}}"`, `"user":"maria"`, `"noAuth":true`, `new Counter('login_reqs')`, `withAuth(headers, st.noAuth, st.user)`)
+
+	sc.Auth = nil
+	sc.Journeys[0].Steps = sc.Journeys[0].Steps[:1]
+	wantAll(t, script(t, sc), `const AUTH = null;`)
+}
+
+// O script vai numa variável de ambiente; grande demais vira erro claro, não falha do k6.
+func TestScriptTooBig(t *testing.T) {
+	sc := scenario.Scenario{
+		Target:    scenario.Target{Container: "c", BaseURL: "http://c"},
+		Endpoints: []scenario.Endpoint{{Method: "GET", Path: "/" + strings.Repeat("a", MaxScriptBytes)}},
+		Profile:   scenario.Profile{Type: scenario.ProfileRamp, VUs: 1, DurationSeconds: 10},
+	}
+	if _, err := Script(sc); err == nil || !strings.Contains(err.Error(), "grande demais") {
+		t.Fatalf("esperava erro de tamanho: %v", err)
+	}
+}

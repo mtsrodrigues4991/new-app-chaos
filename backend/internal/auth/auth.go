@@ -38,6 +38,8 @@ type Service struct {
 	Enabled bool
 	// SecureCookie força o atributo Secure (atrás do Ingress com HTTPS).
 	SecureCookie bool
+	// OIDC confere o token do CI que chama o gate de release (nil = o CI entra só com usuário e senha).
+	OIDC *OIDC
 
 	mu       sync.Mutex
 	failures map[string][]time.Time
@@ -52,6 +54,7 @@ func FromEnv(ctx context.Context, st *store.Store) (*Service, error) {
 	s := &Service{Store: st, failures: map[string][]time.Time{}}
 	s.Enabled = isTrue(os.Getenv("AUTH_ENABLED"))
 	s.SecureCookie = isTrue(os.Getenv("COOKIE_SECURE"))
+	s.OIDC = OIDCFromEnv()
 	if !s.Enabled {
 		return s, nil
 	}
@@ -145,6 +148,21 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.Enabled || public(r.URL.Path) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		// O CI entra com o token OIDC do GitHub Actions, e só nas rotas do gate.
+		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			if s.OIDC == nil || !ciPath(r.Method, r.URL.Path) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "token do CI não aceito nesta rota (só no gate de release, com GATE_OIDC_REPOS configurado)"})
+				return
+			}
+			ci, err := s.OIDC.Verify(r.Context(), strings.TrimSpace(tok))
+			if err != nil {
+				log.Printf("gate: %v", err)
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(WithCI(r.Context(), ci)))
 			return
 		}
 		u, ok := s.current(r)

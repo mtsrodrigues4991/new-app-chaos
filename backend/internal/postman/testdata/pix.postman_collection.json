@@ -2,11 +2,23 @@
   "info": {
     "_postman_id": "e8640c3e-31c7-4f1f-950b-6e5f2e2a3681",
     "name": "ITAU - Cadastro de Chaves PIX",
-    "description": "Roteiro de demonstração do módulo de chaves PIX.\n\n**Antes de apresentar**, zere o banco para começar limpo:\n\n```\ndocker compose down -v\ndocker compose up -d\nmvnw spring-boot:run\n```\n\nAs pastas estão numeradas na ordem do roteiro. Rode de cima para baixo (manualmente ou pelo Collection Runner): as pastas 01 a 04 contam a história feliz e a inativação; 05 e 06 mostram as regras de validação.\n\nOs valores das chaves (celular, e-mail, CNPJ com DV válido) são gerados aleatoriamente a cada inclusão, então a collection pode ser rodada várias vezes sem cair em duplicidade. O que acumula é o limite por conta: a conta PF 1234/12345678 aceita 5 chaves, ou seja, cerca de 5 execuções completas antes de precisar zerar o banco.\n\nContas semeadas: 1234/12345678 (PF), 1234/87654321 (PF), 4321/11223344 (PJ), 0001/00000001 (PJ).",
+    "description": "Roteiro de demonstração do módulo de chaves PIX.\n\n**Antes de apresentar**, zere o banco para começar limpo:\n\n```\ndocker compose down -v\ndocker compose up -d\nmvnw spring-boot:run\n```\n\n**Login (JWT):** toda rota de chaves exige `Authorization: Bearer <token>`. A pasta 00 faz o login da `maria` e guarda o token em `{{token}}`; a collection inteira usa esse token (aba Authorization da collection). Usuários da demo: `maria`/`maria123` (dona das 4 contas do roteiro) e `joao`/`joao123` (dono da conta 5678/11112222). Para teste de carga há `carga0001`...`carga0500`, senha `carga123`, cada um dono da conta PJ 9000/9NNNNNNN.\n\nAs pastas estão numeradas na ordem do roteiro. Rode de cima para baixo (manualmente ou pelo Collection Runner): as pastas 01 a 04 contam a história feliz e a inativação; 05 e 06 mostram as regras de validação; 07 mostra o login e o dono por recurso (outro usuário não enxerga nem mexe na chave da Maria).\n\nOs valores das chaves (celular, e-mail, CNPJ com DV válido) são gerados aleatoriamente a cada inclusão, então a collection pode ser rodada várias vezes sem cair em duplicidade. O que acumula é o limite por conta: a conta PF 1234/12345678 aceita 5 chaves, ou seja, cerca de 5 execuções completas antes de precisar zerar o banco.\n\nContas semeadas: 1234/12345678 (PF), 1234/87654321 (PF), 4321/11223344 (PJ), 0001/00000001 (PJ), todas da `maria`; 5678/11112222 (PF) do `joao`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "usuario", "value": "maria" },
+    { "key": "senha", "value": "maria123" },
+    { "key": "token", "value": "" },
+    { "key": "usuarioOutro", "value": "joao" },
+    { "key": "senhaOutro", "value": "joao123" },
+    { "key": "tokenOutro", "value": "" },
     { "key": "id", "value": "" },
     { "key": "idEmail", "value": "" },
     { "key": "idCnpj", "value": "" },
@@ -17,6 +29,56 @@
     { "key": "cnpjMascarado", "value": "" }
   ],
   "item": [
+    {
+      "name": "00 - Login",
+      "item": [
+        {
+          "name": "0.1 Login (maria)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('devolve token Bearer', () => pm.expect(corpo.tipo).to.eql('Bearer'));",
+                  "pm.test('lista as contas do usuário', () => pm.expect(corpo.contas.length).to.be.above(0));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('token', corpo.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"usuario\": \"{{usuario}}\",\n    \"senha\": \"{{senha}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
     {
       "name": "01 - Inclusão",
       "item": [
@@ -919,6 +981,404 @@
             "url": "{{baseUrl}}/api/v1/pix-keys?numeroAgencia=1234&numeroConta=12345678&tipoChave=cnpj",
             "description": "A conta 1234/12345678 não tem chave CNPJ."
           }
+        }
+      ]
+    },
+    {
+      "name": "07 - Login e dono por recurso",
+      "item": [
+        {
+          "name": "7.1 Sem token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('mensagem: Token ausente', () => pm.expect(pm.response.json().mensagem).to.include('Token ausente'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys/{{idCnpj}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys",
+                "{{idCnpj}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.2 Token inválido → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "nao.e.um.token", "type": "string" }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys/{{idCnpj}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys",
+                "{{idCnpj}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.3 Senha errada → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('mensagem: Usuario ou senha invalidos', () => pm.expect(pm.response.json().mensagem).to.include('Usuario ou senha invalidos'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"usuario\": \"{{usuario}}\",\n    \"senha\": \"senha-errada\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.4 Login do outro usuário (joao)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('tokenOutro', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"usuario\": \"{{usuarioOutro}}\",\n    \"senha\": \"{{senhaOutro}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.5 Outro usuário consulta a chave da Maria → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenOutro}}", "type": "string" }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys/{{idCnpj}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys",
+                "{{idCnpj}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.6 Outro usuário altera a chave da Maria → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenOutro}}", "type": "string" }
+              ]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"tipoConta\": \"corrente\",\n    \"numeroAgencia\": \"5678\",\n    \"numeroConta\": \"11112222\",\n    \"nomeCorrentista\": \"Joao\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys/{{idCnpj}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys",
+                "{{idCnpj}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.7 Outro usuário inativa a chave da Maria → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenOutro}}", "type": "string" }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys/{{idCnpj}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys",
+                "{{idCnpj}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.8 Outro usuário inclui chave na conta da Maria → 403",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('sufixoOutro', Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('mensagem: nao pertence ao usuario', () => pm.expect(pm.response.json().mensagem).to.include('nao pertence ao usuario'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenOutro}}", "type": "string" }
+              ]
+            },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"tipoChave\": \"email\",\n    \"valorChave\": \"joao.{{sufixoOutro}}@itau.com.br\",\n    \"tipoConta\": \"corrente\",\n    \"numeroAgencia\": \"1234\",\n    \"numeroConta\": \"12345678\",\n    \"nomeCorrentista\": \"Joao\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.9 Outro usuário filtra pela conta da Maria → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{tokenOutro}}", "type": "string" }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys?numeroAgencia=0001&numeroConta=00000001",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys"
+              ],
+              "query": [
+                { "key": "numeroAgencia", "value": "0001" },
+                { "key": "numeroConta", "value": "00000001" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.10 Maria continua vendo a própria chave → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('é a mesma chave', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('idCnpj')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pix-keys/{{idCnpj}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pix-keys",
+                "{{idCnpj}}"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     }

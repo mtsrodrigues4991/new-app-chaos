@@ -30,9 +30,13 @@ Coringas: `{{variavel}}`; geradores novos a cada uso `{{$celular}}`, `{{$cpf}}`,
 
 **Conferência reprovada conta como erro**, mesmo com status 200: entra na taxa de erro, no erro por passo e no veredito. Há um SLO próprio, **conferências aprovadas** (padrão 99%), avaliado a cada segundo e na execução inteira. A tela da execução mostra a taxa de aprovação e a lista das conferências que reprovaram (passo, regra e % das vezes), e a IA recebe o mesmo.
 
+**Login dos usuários virtuais** (opcional, vale para jornadas e para a lista de endpoints): para aplicações que pedem login. Informe a lista de usuários (`usuario:senha`, um por linha, até 2000; o botão "Gerar uma sequência" cria `carga0001` a `carga0500` de uma vez), a requisição de login (com `{{usuario}}` e `{{senha}}`, o que guardar da resposta e o que conferir) e o cabeçalho mandado em cada requisição (ex.: `Authorization: Bearer {{token}}`). O usuário virtual n entra com o n-ésimo usuário da lista (a lista recomeça se houver mais usuários virtuais que usuários), faz o login uma vez e de novo se uma resposta vier 401. O que o login guarda (ex.: `{{token}}`, `{{conta}}` tirada de `contas[0].numeroConta`) vale em todos os passos, então cada usuário virtual mexe só nos próprios dados. Os logins não entram nos números dos passos; a tela da execução mostra quantos houve e quantos falharam.
+
+Dois controles por passo servem para testes de segurança: **Sem login** manda a requisição sem o cabeçalho (ex.: conferir que sem token a resposta é 401) e **Entrar como** manda com o login de outro usuário (ex.: conferir que o joao não vê a chave da maria, teste de BOLA). Os usuários da lista "só para entrar como" fazem login só para isso e nunca viram usuário virtual. As senhas não vão para a IA: ela recebe o cenário com as senhas trocadas por `***` e só as primeiras credenciais.
+
 Com taxa de chegada, cada chegada é uma **jornada inteira**: a taxa é de jornadas por segundo, e os VUs pré-alocados precisam cobrir a duração de uma jornada. Os passos ganham números próprios como os endpoints (até 60) e servem de métrica nos experimentos A/B.
 
-**Importar collection do Postman** (v2.0/v2.1): cada pasta de primeiro nível vira uma jornada, e os passos de outras pastas de que ela depende (ex.: o POST que cria o `id` usado na consulta) entram no começo dela, para cada jornada rodar sozinha. O importador não executa os scripts: ele reconhece os padrões comuns. `pm.collectionVariables.set('celular', ...)` na pré-requisição vira gerador pelo nome e pela expressão (`celularMascarado` vira `{{celular|mascara}}`); `pm.response.to.have.status(N)` e `pm.expect(<campo do JSON>).to.eql/include/match/...` viram conferências; `pm.collectionVariables.set('id', pm.response.json().id)` vira "guardar da resposta"; autenticação Bearer e API key no cabeçalho viram cabeçalho, e um login que guarda um token roda só na primeira iteração. O que não dá para traduzir (template literal, conferência dentro de `if`, tempo de resposta) aparece como aviso. Na collection do itau-case-pix, 34 requisições viram 6 jornadas com 75 conferências e 3 avisos.
+**Importar collection do Postman** (v2.0/v2.1): cada pasta de primeiro nível vira uma jornada, e os passos de outras pastas de que ela depende (ex.: o POST que cria o `id` usado na consulta) entram no começo dela, para cada jornada rodar sozinha. O importador não executa os scripts: ele reconhece os padrões comuns. `pm.collectionVariables.set('celular', ...)` na pré-requisição vira gerador pelo nome e pela expressão (`celularMascarado` vira `{{celular|mascara}}`); `pm.response.to.have.status(N)` e `pm.expect(<campo do JSON>).to.eql/include/match/...` viram conferências; `pm.collectionVariables.set('id', pm.response.json().id)` vira "guardar da resposta"; autenticação Bearer e API key no cabeçalho viram cabeçalho. Com autenticação Bearer na collection e um login que guarda o token, o login vira o **login dos usuários virtuais** (o usuário da collection entra na lista), as requisições marcadas "No Auth" ficam "sem login", e o login de um segundo usuário cujo token vai no cabeçalho de outras requisições vira um usuário "só para entrar como", com esses passos entrando como ele. O que não dá para traduzir (template literal, conferência dentro de `if`, tempo de resposta) aparece como aviso. Na collection do itau-case-pix, 45 requisições viram 7 jornadas com 89 conferências e 4 avisos; o login da maria vira o login dos usuários virtuais e o do joao, "entrar como" na jornada "Login e dono por recurso".
 
 ## Execução
 
@@ -106,6 +110,48 @@ Se o cenário também disser como o CI do repositório constrói a imagem (o wor
 
 Limites: só alvos no Kubernetes; o alvo precisa ser autocontido (um Deployment que usa Secret, ConfigMap ou volume do namespace dele é recusado, em vez de copiado pela metade); o cenário precisa de carga por taxa de chegada. No cenário: "Workflow de build" e "Imagem publicada". No ambiente: o `PR_GITHUB_TOKEN` precisa também da permissão de disparar workflows (Actions, ou o escopo `workflow` num token clássico), e o cluster precisa conseguir baixar a imagem (pacote público, ou um Secret de pull no namespace efêmero, informado em `EPHEMERAL_PULL_SECRET`).
 
+## Gate de release no CI
+
+O mesmo experimento A/B, agora como **porta do merge**: o CI do repositório da aplicação pede, o app mede, e o job passa ou falha.
+
+1. **Pedido.** O workflow do repositório chama o reutilizável deste repositório (`.github/workflows/nac-gate.yml`), que compila e roda o CLI `nac gate`. Num pull request, repositório, commit base, commit head e número do PR saem do evento.
+2. **Login sem segredo.** O job pede ao GitHub um token OIDC (permissão `id-token: write`, audiência `new-app-chaos`); o app confere a assinatura com as chaves públicas do GitHub, a validade e se o repositório está em `GATE_OIDC_REPOS` (`gate.oidcRepos` no chart). O token só abre as rotas do gate, e um repositório só pede e só enxerga os próprios gates. Fora do GitHub Actions, o CLI entra com `NAC_USER`/`NAC_PASSWORD`.
+3. **Quais cenários.** Os do repositório marcados com **"Usar no gate de release"** (em "Código da aplicação" do cenário), ou os que o workflow listar (`scenarios:`, por id ou nome). No máximo 5.
+4. **Medição.** Base (A) e head (B) são construídas pelo mesmo pipeline (o mesmo `nac-build` do re-teste, as duas ao mesmo tempo), sobem como cópias recém-criadas no namespace efêmero e são comparadas num experimento com as duas primeiras execuções de cada lado como aquecimento. Métrica: p95 com carga, nota sem ela. Os gates entram em fila: um por vez.
+5. **Decisão, sem IA:**
+   - **barra** se a métrica principal ou uma guarda (erro, nota, CPU por requisição) **piorou**, pela mesma regra do experimento (intervalo de 95%, limite prático de 5%, piso de ruído do último A/A);
+   - **barra** se um **SLO do veredito passa na base e reprova na candidata** na maioria das execuções válidas: latência, erro, conferências das jornadas e invariantes. É regressão de comportamento, mesmo com o p95 igual;
+   - **inconclusivo barra** por padrão (`inconclusive: pass` muda);
+   - um SLO que **já reprovava na base** não barra (não é culpa do PR), mas aparece no relatório;
+   - o primeiro cenário que barra encerra o gate (os outros só gastariam cluster).
+6. **Resultado.** O CLI sai com **0 (aprovado), 1 (barrado) ou 2 (sem decisão:** build, cluster, abortado). O relatório vai no resumo do job, num comentário do PR e na tela **Gates** do app, com link para cada experimento. Com "Require status checks to pass" no branch, o merge espera o gate.
+
+Cancelar o job (um push novo no PR, por exemplo) aborta o gate e o experimento, e as cópias são apagadas. Se o app estiver desligado, `if-offline: fail` (padrão) falha o job e `if-offline: skip` passa com um aviso de que o PR **não foi medido**: é o que o itau-case-pix usa, porque o cluster da demo fica desligado fora dos testes.
+
+Exemplo, no repositório da aplicação:
+
+```yaml
+name: Gate de release
+on:
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: nac-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  gate:
+    uses: mtsrodrigues4991/new-app-chaos/.github/workflows/nac-gate.yml@main
+    with:
+      app-url: https://new-app-chaos-aa7c69.eastus2.cloudapp.azure.com
+      if-offline: skip
+```
+
+Ou, de qualquer terminal: `NAC_USER=... NAC_PASSWORD=... nac gate --url https://app --repo dono/repo --base <sha> --head <sha> [--pr 7] [--scenario consulta]`.
+
+Limites: os mesmos do re-teste (alvo no Kubernetes, autocontido, carga por taxa de chegada, build configurado no cenário); todos os cenários de um gate usam o mesmo build. Um gate de um cenário de 60 s leva ~20-30 min (build ~4 min, 14 execuções no mínimo).
 ## Hipóteses a partir do código (motor de prova)
 
 A IA lê o código da aplicação e levanta **suspeitas**; cada suspeita vem com um **experimento executável** que a confirma ou a derruba contra o alvo de verdade. A IA só suspeita e explica: quem decide é uma regra sem IA, sobre números medidos.

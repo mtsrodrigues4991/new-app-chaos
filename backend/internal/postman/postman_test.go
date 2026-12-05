@@ -30,6 +30,15 @@ func valid(t *testing.T, js []scenario.Journey) {
 	}
 }
 
+func validAuth(t *testing.T, r *Result) {
+	t.Helper()
+	sc := scenario.Scenario{Name: "x", Target: scenario.Target{Container: "c", BaseURL: "http://x"}, Journeys: r.Journeys, Auth: r.Auth,
+		Profile: scenario.Profile{Type: scenario.ProfileRamp, VUs: 1, DurationSeconds: 10}}
+	if err := sc.Validate(); err != nil {
+		t.Fatalf("importação não passa na validação: %v", err)
+	}
+}
+
 func step(t *testing.T, j scenario.Journey, prefix string) scenario.Step {
 	t.Helper()
 	for _, s := range j.Steps {
@@ -46,12 +55,12 @@ func step(t *testing.T, j scenario.Journey, prefix string) scenario.Step {
 // corpo viram regras. O que não dá para traduzir vira aviso, sem impedir a importação.
 func TestImportPix(t *testing.T) {
 	r := importFile(t, "testdata/pix.postman_collection.json")
-	valid(t, r.Journeys)
-	if r.Stats.Requests != 34 || r.Stats.Journeys != 6 || r.Stats.Steps != 39 || r.Stats.Assertions != 75 {
+	validAuth(t, r)
+	if r.Stats.Requests != 45 || r.Stats.Journeys != 7 || r.Stats.Steps != 49 || r.Stats.Assertions != 89 {
 		t.Fatalf("contagem inesperada: %+v", r.Stats)
 	}
-	if len(r.Warnings) != 3 {
-		t.Fatalf("esperava 3 avisos (template literal e o if/else do limite), veio %d: %v", len(r.Warnings), r.Warnings)
+	if len(r.Warnings) != 4 {
+		t.Fatalf("esperava 4 avisos (contas.length, template literal e o if/else do limite), veio %d: %v", len(r.Warnings), r.Warnings)
 	}
 	byName := map[string]scenario.Journey{}
 	for _, j := range r.Journeys {
@@ -104,6 +113,31 @@ func TestImportPix(t *testing.T) {
 	if e := byName["05 - Cenários de erro: inclusão"]; !strings.HasPrefix(e.Steps[0].Name, "1.2") {
 		t.Fatalf("5.1 depende do 1.2: %v", names(e))
 	}
+
+	// O login da maria vira o login dos usuários virtuais; o do joao, um usuário só para "entrar como".
+	a := r.Auth
+	if a == nil || len(a.Users) != 2 || a.Users[0] != (scenario.Credential{Username: "maria", Password: "maria123"}) ||
+		a.Users[1] != (scenario.Credential{Username: "joao", Password: "joao123", OnlyAs: true}) || a.Value != "Bearer {{token}}" {
+		t.Fatalf("login: %+v", a)
+	}
+	sec := byName["07 - Login e dono por recurso"]
+	if !strings.HasPrefix(sec.Steps[0].Name, "1.3") {
+		t.Fatalf("o login do joao sai da jornada; ela começa pelo cadastro da chave: %v", names(sec))
+	}
+	if st := step(t, sec, "7.1"); !st.NoAuth || st.User != "" {
+		t.Fatalf("sem token: %+v", st)
+	}
+	if st := step(t, sec, "7.2"); st.Headers["Authorization"] != "Bearer nao.e.um.token" {
+		t.Fatalf("token inválido mantém o próprio cabeçalho: %+v", st)
+	}
+	for _, p := range []string{"7.5", "7.6", "7.7", "7.8", "7.9"} {
+		if st := step(t, sec, p); st.User != "joao" || st.Headers["Authorization"] != "" {
+			t.Fatalf("%s deveria entrar como joao: %+v", p, st)
+		}
+	}
+	if st := step(t, sec, "7.10"); st.User != "" || st.NoAuth {
+		t.Fatalf("7.10 é a própria maria: %+v", st)
+	}
 }
 
 func names(j scenario.Journey) []string {
@@ -139,21 +173,21 @@ func TestImportBearerLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	valid(t, r.Journeys)
-	itens := r.Journeys[1]
-	if len(itens.Steps) != 2 || !itens.Steps[0].Once || itens.Steps[0].Name != "Login" {
-		t.Fatalf("o login deveria abrir a jornada e rodar uma vez: %+v", itens.Steps)
+	validAuth(t, r)
+	if r.Auth == nil || len(r.Journeys) != 1 {
+		t.Fatalf("o login da collection deveria virar o login dos usuários virtuais: %+v", r)
 	}
-	login := itens.Steps[0]
-	if login.Headers["Authorization"] != "" || len(login.Set) != 1 || login.Set[0] != (scenario.VarDef{Name: "usuario", Value: "maria"}) {
-		t.Fatalf("login: %+v", login)
+	a := r.Auth
+	if a.Header != "Authorization" || a.Value != "Bearer {{token}}" || len(a.Users) != 1 || a.Users[0].Username != "maria" ||
+		a.Login.Path != "/api/v1/auth/login" || a.Login.Body != `{"usuario":"{{usuario}}"}` || a.Login.Once || len(a.Login.Set) != 0 {
+		t.Fatalf("login: %+v", a)
 	}
-	if login.Extract[0] != (scenario.Extract{Name: "token", From: scenario.FromJSON, Path: "token"}) {
-		t.Fatalf("token: %+v", login.Extract)
+	if a.Login.Extract[0] != (scenario.Extract{Name: "token", From: scenario.FromJSON, Path: "token"}) {
+		t.Fatalf("token: %+v", a.Login.Extract)
 	}
-	list := itens.Steps[1]
-	if list.Headers["Authorization"] != "Bearer {{token}}" || list.Path != "/itens?pagina={{$randomInt}}" || list.Headers["X-Desligado"] != "" {
-		t.Fatalf("listar: %+v", list)
+	list := r.Journeys[0].Steps[0]
+	if len(r.Journeys[0].Steps) != 1 || list.Headers["Authorization"] != "" || list.Path != "/itens?pagina={{$randomInt}}" || list.Headers["X-Desligado"] != "" {
+		t.Fatalf("listar (o cabeçalho fica com o login do cenário): %+v", list)
 	}
 	var got []string
 	for _, a := range list.Asserts {

@@ -71,7 +71,9 @@ export type Step = {
   path: string;
   body?: string;
   headers?: Record<string, string>;
-  once?: boolean; // só na primeira iteração de cada usuário virtual (ex.: login)
+  once?: boolean; // só na primeira iteração de cada usuário virtual
+  noAuth?: boolean; // manda sem o cabeçalho do login (ex.: conferir que sem token dá 401)
+  user?: string; // "entrar como": manda com o login de outro usuário da lista (ex.: teste de BOLA)
   set?: VarDef[];
   extract?: Extract[];
   asserts?: Assertion[];
@@ -79,9 +81,16 @@ export type Step = {
 
 export type Journey = { name: string; weight: number; steps: Step[] };
 
+// Login dos usuários virtuais: o VU n usa users[(n-1) % total], faz o login na primeira iteração
+// (e de novo depois de um 401) e manda header: value em cada requisição. {{usuario}} e {{senha}}
+// valem no login; o que ele guarda (ex.: {{token}}, {{conta}}) vale em todos os passos.
+export type Credential = { username: string; password: string; onlyAs?: boolean }; // onlyAs: só para o "entrar como"
+export type Auth = { users: Credential[]; login: Step; header: string; value: string };
+
 export type PostmanImport = {
   name: string;
   journeys: Journey[];
+  auth?: Auth; // login detectado na collection (autenticação Bearer + requisição de login)
   warnings: string[];
   stats: { requests: number; journeys: number; steps: number; assertions: number; extracts: number; variables: number };
 };
@@ -144,6 +153,7 @@ export type Scenario = {
   mode: Mode;
   endpoints: Endpoint[];
   journeys?: Journey[]; // quando há, substituem os endpoints
+  auth?: Auth;
   profile: Profile;
   faults?: Fault[];
   probePath?: string;
@@ -166,6 +176,8 @@ export type CodeRepo = {
   // Repositório e branch do workflow de build, quando ele não está no repositório da aplicação.
   buildRepo?: string;
   buildBranch?: string;
+  // Usar este cenário no gate de release do repositório (CI).
+  gate?: boolean;
 };
 
 // checksPassPct: mínimo de conferências aprovadas das jornadas, em % (0 = sem esse SLO).
@@ -362,6 +374,7 @@ export type Summary = {
   endpoints: EndpointSummary[];
   unmeasuredEndpoints?: number;
   checks?: ChecksSummary; // conferências das jornadas (janela estável)
+  login?: { requests: number; failed: number }; // logins dos usuários virtuais (execução inteira)
   droppedIterations?: number;
   warnings?: string[]; // por que a execução não serve para comparação
 };
@@ -470,6 +483,8 @@ export type ArmRun = {
   values?: Partial<Record<MetricName, number>>;
   version?: string;
   commit?: string;
+  // SLOs do veredito da execução (nome → passou).
+  checks?: Record<string, boolean>;
 };
 
 export type ExperimentResult = {
@@ -549,6 +564,54 @@ export function grafanaExploreUrl(base: string, job: string, from: number, to: n
   return `${base.replace(/\/$/, '')}/explore?schemaVersion=1&orgId=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
 }
 
+// --- gate de release ---
+
+export type GateStage = 'building' | 'deploying' | 'testing' | 'done' | 'failed' | 'skipped';
+export type GateDecision = 'approved' | 'blocked' | 'error';
+export type CheckCount = { name: string; passA: number; runsA: number; passB: number; runsB: number };
+export type GateScenario = {
+  scenarioId: string;
+  name: string;
+  metric: MetricName;
+  stage?: GateStage;
+  experimentId?: string;
+  outcome?: Outcome;
+  decision?: GateDecision;
+  reasons: string[];
+  regressions?: CheckCount[];
+  preexisting?: CheckCount[];
+  primary?: Comparison;
+  cleanedUp: boolean;
+  note?: string;
+};
+export type Gate = {
+  id: string;
+  repo: string;
+  pr?: number;
+  base: string;
+  head: string;
+  scenarios?: string[];
+  inconclusive: 'block' | 'pass';
+  runUrl?: string;
+  status: 'queued' | 'running' | 'done';
+  decision?: GateDecision;
+  summary?: string;
+  error?: string;
+  stage?: GateStage;
+  imageA?: string;
+  imageB?: string;
+  buildA?: { id: number; url: string };
+  buildB?: { id: number; url: string };
+  results: GateScenario[];
+  requestedBy?: string;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
+  commented: boolean;
+  // Só no GET de um gate: o relatório (o mesmo do comentário no PR).
+  markdown?: string;
+};
+
 export const api = {
   health: () => call<Health>('GET', '/api/health'),
   me: () => call<Me>('GET', '/api/auth/me'),
@@ -584,6 +647,9 @@ export const api = {
   experiment: (id: string) => call<Experiment>('GET', `/api/experiments/${id}`),
   createExperiment: (s: ExperimentSpec) => call<Experiment>('POST', '/api/experiments', s),
   abortExperiment: (id: string) => call<void>('POST', `/api/experiments/${id}/abort`),
+  gates: (repo?: string) => call<Gate[]>('GET', `/api/gates${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
+  gate: (id: string) => call<Gate>('GET', `/api/gates/${id}`),
+  abortGate: (id: string) => call<void>('POST', `/api/gates/${id}/abort`),
   aiSettings: () => call<AISettings>('GET', '/api/settings/ai'),
   saveAISettings: (s: AISettings) => call<AISettings>('PUT', '/api/settings/ai', { provider: s.provider, model: s.model }),
 };

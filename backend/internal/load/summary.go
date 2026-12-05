@@ -25,6 +25,8 @@ type Summary struct {
 	Endpoints []EndpointSummary `json:"endpoints"`
 	// UnmeasuredEndpoints são os endpoints além de MaxMeasuredEndpoints (só nos totais).
 	UnmeasuredEndpoints int `json:"unmeasuredEndpoints,omitempty"`
+	// Login são os logins dos usuários virtuais na execução inteira (nulo sem login).
+	Login *LoginSummary `json:"login,omitempty"`
 	// Checks são as conferências das jornadas na janela estável (nulo sem jornadas).
 	Checks *ChecksSummary `json:"checks,omitempty"`
 	// DroppedIterations são as requisições que o k6 deixou de disparar por falta de VU livre
@@ -59,6 +61,13 @@ type EndpointSummary struct {
 	Journey string `json:"journey,omitempty"`
 	Step    string `json:"step,omitempty"`
 	Segment
+}
+
+// LoginSummary conta os logins dos usuários virtuais. Um login que falha é tentado de novo na
+// iteração seguinte; enquanto isso as requisições vão sem token.
+type LoginSummary struct {
+	Requests int `json:"requests"`
+	Failed   int `json:"failed"`
 }
 
 // ChecksSummary são as conferências das jornadas na janela estável.
@@ -184,6 +193,9 @@ func (t *Totals) Summary(sc scenario.Scenario) Summary {
 	}
 	if sc.UsesJourneys() {
 		out.Checks = t.checks(sc, out.Endpoints)
+	}
+	if sc.Auth != nil {
+		out.Login = &LoginSummary{Requests: int(math.Round(t.at("login_reqs", 0))), Failed: int(math.Round(t.at("login_fail", 0)))}
 	}
 
 	out.DroppedIterations = int(math.Round(t.at(metricDropped, 0)))

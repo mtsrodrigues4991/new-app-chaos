@@ -304,7 +304,7 @@ func Describe(title string, d RunData, maxRows, diagChars int) string {
 		fmt.Fprintf(&b, "- erro da execução: %s\n", r.Error)
 	}
 	fmt.Fprintf(&b, "- criada em: %s\n- duração real: %s\n\n", r.CreatedAt.Format(time.RFC3339), duration(r))
-	fmt.Fprintf(&b, "### Cenário como estava ao rodar\n```json\n%s\n```\n\n", jsonText(r.Scenario))
+	fmt.Fprintf(&b, "### Cenário como estava ao rodar\n```json\n%s\n```\n\n", jsonText(r.Scenario.Redacted()))
 	fmt.Fprintf(&b, "### Veredito calculado pelo app (determinístico)\n```json\n%s\n```\n\n", jsonText(d.Verdict))
 	fmt.Fprintf(&b, "### Falhas: instantes reais (segundos desde o início)\n```json\n%s\n```\n\n", jsonText(d.Events))
 	if len(d.Versions) > 0 {

@@ -28,6 +28,12 @@ type Step struct {
 	Path    string            `json:"path"`
 	Body    string            `json:"body,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// User faz o passo "entrar como" outro usuário de Auth.Users (pelo nome): o cabeçalho de
+	// login usa o que o login desse usuário guardou, e não o do usuário virtual. Serve para
+	// testar acesso a recurso de outra pessoa (BOLA). Vazio = o usuário do usuário virtual.
+	User string `json:"user,omitempty"`
+	// NoAuth faz o passo ir sem o cabeçalho do login dos usuários virtuais (ex.: testar 401).
+	NoAuth bool `json:"noAuth,omitempty"`
 	// Once faz o passo rodar só na primeira iteração de cada usuário virtual (ex.: login); o
 	// que ele guarda vale para as iterações seguintes do mesmo usuário virtual.
 	Once bool `json:"once,omitempty"`
@@ -224,8 +230,9 @@ func validMethod(m string) bool {
 }
 
 // validateJourneys confere as jornadas: estrutura, coringas e se cada variável usada foi
-// definida antes (num Set do próprio passo ou de um anterior, ou guardada por um passo anterior).
-func validateJourneys(js []Journey) []string {
+// definida antes (num Set do próprio passo ou de um anterior, guardada por um passo anterior
+// ou pelo login dos usuários virtuais).
+func validateJourneys(js []Journey, auth *Auth) []string {
 	var errs []string
 	total := 0
 	for ji, j := range js {
@@ -240,80 +247,125 @@ func validateJourneys(js []Journey) []string {
 			errs = append(errs, jn+": adicione pelo menos um passo")
 		}
 		total += len(j.Steps)
-		defined := map[string]bool{}
-		onceDone := true // passos "só uma vez" precisam vir antes dos demais
-		for si, st := range j.Steps {
-			sn := fmt.Sprintf("%s, passo %d", jn, si+1)
-			if strings.TrimSpace(st.Name) != "" {
-				sn = fmt.Sprintf("%s, passo %q", jn, st.Name)
-			}
-			if st.Once && !onceDone {
-				errs = append(errs, sn+": passos \"só na primeira iteração\" vêm antes dos demais")
-			}
-			if !st.Once {
-				onceDone = false
-			}
-			if !validMethod(st.Method) {
-				errs = append(errs, fmt.Sprintf("%s: método inválido %q", sn, st.Method))
-			}
-			if !strings.HasPrefix(st.Path, "/") {
-				errs = append(errs, sn+": caminho deve começar com /")
-			}
-			use := func(where, text string) {
-				for _, p := range Placeholders(text) {
-					name, err := placeholderVar(p)
-					if err != nil {
-						errs = append(errs, fmt.Sprintf("%s (%s): %v", sn, where, err))
-						continue
-					}
-					if name != "" && !defined[name] {
-						errs = append(errs, fmt.Sprintf("%s (%s): a variável {{%s}} não foi definida antes", sn, where, name))
-					}
-				}
-			}
-			for _, v := range st.Set {
-				if !varNameRe.MatchString(v.Name) {
-					errs = append(errs, fmt.Sprintf("%s: nome de variável inválido %q", sn, v.Name))
-					continue
-				}
-				use("variável "+v.Name, v.Value)
-				defined[v.Name] = true
-			}
-			use("caminho", st.Path)
-			use("corpo", st.Body)
-			for k, v := range st.Headers {
-				use("cabeçalho "+k, v)
-			}
-			for ai, a := range st.Asserts {
-				an := fmt.Sprintf("%s, conferência %d", sn, ai+1)
-				errs = append(errs, validateAssertion(an, a)...)
-				use(fmt.Sprintf("conferência %d", ai+1), a.Value)
-			}
-			for _, e := range st.Extract {
-				if !varNameRe.MatchString(e.Name) {
-					errs = append(errs, fmt.Sprintf("%s: nome de variável inválido %q", sn, e.Name))
-					continue
-				}
-				switch e.From {
-				case FromJSON:
-					if !jsonPathRe.MatchString(e.Path) {
-						errs = append(errs, fmt.Sprintf("%s: caminho JSON inválido %q para guardar %s", sn, e.Path, e.Name))
-					}
-				case FromHeader:
-					if strings.TrimSpace(e.Path) == "" {
-						errs = append(errs, fmt.Sprintf("%s: informe o cabeçalho para guardar %s", sn, e.Name))
-					}
-				default:
-					errs = append(errs, fmt.Sprintf("%s: origem desconhecida %q para guardar %s", sn, e.From, e.Name))
-				}
-				defined[e.Name] = true
-			}
+		var defined map[string]bool
+		if auth != nil {
+			defined = auth.vars()
 		}
+		errs = append(errs, validateSteps(jn, j.Steps, defined)...)
+		errs = append(errs, validateUsers(jn, j.Steps, auth)...)
 	}
 	if total > MaxJourneySteps {
 		errs = append(errs, fmt.Sprintf("as jornadas somam %d passos; o limite é %d", total, MaxJourneySteps))
 	}
 	return errs
+}
+
+// validateSteps confere uma sequência de passos; defined são as variáveis já disponíveis.
+func validateSteps(jn string, steps []Step, initial map[string]bool) []string {
+	var errs []string
+	defined := map[string]bool{}
+	for k, v := range initial {
+		defined[k] = v
+	}
+	onceDone := true // passos "só na primeira iteração" precisam vir antes dos demais
+	for si, st := range steps {
+		sn := fmt.Sprintf("%s, passo %d", jn, si+1)
+		if strings.TrimSpace(st.Name) != "" {
+			sn = fmt.Sprintf("%s, passo %q", jn, st.Name)
+		}
+		if st.Once && !onceDone {
+			errs = append(errs, sn+": passos \"só na primeira iteração\" vêm antes dos demais")
+		}
+		if !st.Once {
+			onceDone = false
+		}
+		if !validMethod(st.Method) {
+			errs = append(errs, fmt.Sprintf("%s: método inválido %q", sn, st.Method))
+		}
+		if !strings.HasPrefix(st.Path, "/") {
+			errs = append(errs, sn+": caminho deve começar com /")
+		}
+		use := func(where, text string) {
+			for _, p := range Placeholders(text) {
+				name, err := placeholderVar(p)
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("%s (%s): %v", sn, where, err))
+					continue
+				}
+				if name != "" && !defined[name] {
+					errs = append(errs, fmt.Sprintf("%s (%s): a variável {{%s}} não foi definida antes", sn, where, name))
+				}
+			}
+		}
+		for _, v := range st.Set {
+			if !varNameRe.MatchString(v.Name) {
+				errs = append(errs, fmt.Sprintf("%s: nome de variável inválido %q", sn, v.Name))
+				continue
+			}
+			use("variável "+v.Name, v.Value)
+			defined[v.Name] = true
+		}
+		use("caminho", st.Path)
+		use("corpo", st.Body)
+		for k, v := range st.Headers {
+			use("cabeçalho "+k, v)
+		}
+		for ai, a := range st.Asserts {
+			an := fmt.Sprintf("%s, conferência %d", sn, ai+1)
+			errs = append(errs, validateAssertion(an, a)...)
+			use(fmt.Sprintf("conferência %d", ai+1), a.Value)
+		}
+		for _, e := range st.Extract {
+			if !varNameRe.MatchString(e.Name) {
+				errs = append(errs, fmt.Sprintf("%s: nome de variável inválido %q", sn, e.Name))
+				continue
+			}
+			switch e.From {
+			case FromJSON:
+				if !jsonPathRe.MatchString(e.Path) {
+					errs = append(errs, fmt.Sprintf("%s: caminho JSON inválido %q para guardar %s", sn, e.Path, e.Name))
+				}
+			case FromHeader:
+				if strings.TrimSpace(e.Path) == "" {
+					errs = append(errs, fmt.Sprintf("%s: informe o cabeçalho para guardar %s", sn, e.Name))
+				}
+			default:
+				errs = append(errs, fmt.Sprintf("%s: origem desconhecida %q para guardar %s", sn, e.From, e.Name))
+			}
+			defined[e.Name] = true
+		}
+	}
+	return errs
+}
+
+// validateUsers confere o "entrar como" dos passos: só com login e com um usuário da lista.
+func validateUsers(jn string, steps []Step, auth *Auth) []string {
+	var errs []string
+	for si, st := range steps {
+		if st.User == "" {
+			continue
+		}
+		sn := fmt.Sprintf("%s, passo %d", jn, si+1)
+		switch {
+		case auth == nil:
+			errs = append(errs, sn+": \"entrar como\" pede o login dos usuários virtuais")
+		case st.NoAuth:
+			errs = append(errs, sn+": \"entrar como\" e \"sem login\" não combinam")
+		case !auth.HasUser(st.User):
+			errs = append(errs, fmt.Sprintf("%s: o usuário %q não está na lista do login", sn, st.User))
+		}
+	}
+	return errs
+}
+
+// HasUser diz se o usuário está na lista do login.
+func (a *Auth) HasUser(name string) bool {
+	for _, u := range a.Users {
+		if u.Username == name {
+			return true
+		}
+	}
+	return false
 }
 
 func validateAssertion(name string, a Assertion) []string {
@@ -379,4 +431,119 @@ func quoteIfNeeded(v string) string {
 		return strconv.Quote(v)
 	}
 	return v
+}
+
+// Auth é o login dos usuários virtuais: cada usuário virtual pega uma das credenciais (o VU n
+// usa a credencial (n-1) mod total), faz o login na primeira iteração e manda o cabeçalho em
+// todas as requisições. Se uma resposta vier 401, o próximo passo faz o login de novo.
+//
+// No login e em qualquer passo, {{usuario}} e {{senha}} são os da credencial do usuário virtual,
+// e o que o login guarda (ex.: {{token}}, {{conta}}) vale para todos os passos.
+type Auth struct {
+	Users []Credential `json:"users"`
+	// Login é a requisição de login (método, caminho, corpo, extrações e conferências).
+	Login Step `json:"login"`
+	// Header e Value são o cabeçalho mandado em cada requisição (ex.: Authorization e
+	// "Bearer {{token}}").
+	Header string `json:"header"`
+	Value  string `json:"value"`
+	// UsersTotal só aparece na cópia sem senhas (Redacted), que leva só as primeiras credenciais.
+	UsersTotal int `json:"usersTotal,omitempty"`
+}
+
+// Credential é um usuário do alvo. OnlyAs: só para o "entrar como" dos passos (ex.: a vítima de
+// um teste de BOLA); não vira usuário virtual.
+type Credential struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	OnlyAs   bool   `json:"onlyAs,omitempty"`
+}
+
+// MaxAuthUsers limita as credenciais de um cenário (o script do k6 leva todas e tem limite de
+// tamanho; 2000 credenciais curtas ocupam uns 90 KiB).
+const MaxAuthUsers = 2000
+
+// authVars são as variáveis que o login define para os passos.
+func (a *Auth) vars() map[string]bool {
+	out := map[string]bool{"usuario": true, "senha": true}
+	if a == nil {
+		return out
+	}
+	for _, v := range a.Login.Set {
+		out[v.Name] = true
+	}
+	for _, e := range a.Login.Extract {
+		out[e.Name] = true
+	}
+	return out
+}
+
+func validateAuth(a *Auth) []string {
+	var errs []string
+	pool := 0
+	for _, u := range a.Users {
+		if !u.OnlyAs {
+			pool++
+		}
+	}
+	if pool == 0 {
+		errs = append(errs, "login: informe pelo menos um usuário para os usuários virtuais")
+	}
+	if len(a.Users) > MaxAuthUsers {
+		errs = append(errs, fmt.Sprintf("login: no máximo %d usuários", MaxAuthUsers))
+	}
+	seen := map[string]bool{}
+	for i, u := range a.Users {
+		if strings.TrimSpace(u.Username) == "" {
+			errs = append(errs, fmt.Sprintf("login: o usuário %d está sem nome", i+1))
+			break
+		}
+		if seen[u.Username] {
+			errs = append(errs, fmt.Sprintf("login: o usuário %q aparece duas vezes", u.Username))
+			break
+		}
+		seen[u.Username] = true
+	}
+	if strings.TrimSpace(a.Header) == "" || strings.ContainsAny(a.Header, " :\t\n") {
+		errs = append(errs, "login: informe o nome do cabeçalho (ex.: Authorization)")
+	}
+	if len(a.Login.Extract) == 0 {
+		errs = append(errs, "login: guarde pelo menos o token da resposta")
+	}
+	login := a.Login
+	login.Name = "login"
+	login.Once = false
+	errs = append(errs, validateSteps("login", []Step{login}, map[string]bool{"usuario": true, "senha": true})...)
+	// O cabeçalho usa o que o login guardou.
+	for _, p := range Placeholders(a.Value) {
+		name, err := placeholderVar(p)
+		if err != nil {
+			errs = append(errs, "login, valor do cabeçalho: "+err.Error())
+		} else if name != "" && !a.vars()[name] {
+			errs = append(errs, fmt.Sprintf("login: o cabeçalho usa {{%s}}, que o login não guarda", name))
+		}
+	}
+	return errs
+}
+
+// Redacted devolve uma cópia do cenário para mostrar fora do app (ex.: para a IA): sem as senhas
+// do login e com só as primeiras credenciais da lista (o total vai em UsersTotal).
+func (s Scenario) Redacted() Scenario {
+	if s.Auth == nil {
+		return s
+	}
+	a := *s.Auth
+	const keep = 5
+	a.UsersTotal = len(a.Users)
+	n := min(keep, len(a.Users))
+	a.Users = make([]Credential, n)
+	for i := range n {
+		c := s.Auth.Users[i]
+		if c.Password != "" {
+			c.Password = "***"
+		}
+		a.Users[i] = c
+	}
+	s.Auth = &a
+	return s
 }

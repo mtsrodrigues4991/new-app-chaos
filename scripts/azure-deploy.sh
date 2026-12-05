@@ -132,7 +132,9 @@ EPH_NS="$NS-ephemeral"
 if [[ -n "${PR_GITHUB_TOKEN:-}" ]]; then
   fix_args=(--set sandbox.enabled=true --set sandbox.image="$ACR/new-app-chaos-agent:$TAG"
     --set ephemeral.enabled=true --set ephemeral.pullSecret=ghcr-pull --set appUrl="https://$FQDN"
-    --set-json 'ephemeral.allowEgressTo=[{"namespace":"pix","podLabels":{"app":"pix-postgres"},"port":5432}]')
+    --set-json 'ephemeral.allowEgressTo=[{"namespace":"pix","podLabels":{"app":"pix-postgres"},"port":5432}]'
+    # Gate de release: o CI destes repositórios entra com o token OIDC do GitHub Actions (sem segredo).
+    --set gate.oidcRepos="${GATE_OIDC_REPOS:-mtsrodrigues4991/itau-case-pix}")
 fi
 
 helm upgrade --install new-app-chaos deploy/charts/new-app-chaos -n "$NS" \

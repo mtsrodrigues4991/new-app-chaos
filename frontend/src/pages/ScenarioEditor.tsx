@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, Container, defaultSLO, DeploymentInfo, Endpoint, Fault, FaultType, Health, Mode, Platform, ProfileType, Scenario, SLO, openModel, profilePeak, profileStages, targetPlatform } from '../api';
-import JourneyEditor, { newJourney } from '../components/JourneyEditor';
+import JourneyEditor, { AuthEditor, newAuth, newJourney } from '../components/JourneyEditor';
 import Timeline, { freeSlot } from '../components/Timeline';
 import { faultMeta, faultTypes, newFaultId } from '../faults';
 import { go, query } from '../router';
@@ -51,6 +51,7 @@ export function scenarioSummary(s: Scenario): string {
   const parts: string[] = [modeLabel[mode]];
   if (mode !== 'chaos') parts.push(`${profileLabel[s.profile.type]}, ${profilePeak(s.profile)}`);
   if (mode !== 'chaos' && s.journeys?.length) parts.push(`${s.journeys.length} jornada${s.journeys.length === 1 ? '' : 's'}`);
+  if (mode !== 'chaos' && s.auth) parts.push(`login com ${s.auth.users.length} usuário${s.auth.users.length === 1 ? '' : 's'}`);
   const n = s.faults?.length ?? 0;
   if (mode !== 'load') parts.push(`${n} falha${n === 1 ? '' : 's'}`);
   parts.push(`${s.profile.durationSeconds} s`);
@@ -127,6 +128,8 @@ export default function ScenarioEditor({ id }: { id?: string }) {
   }, [id]);
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  // Troca a cada login novo (importado ou ligado), para o editor reler a lista de usuários.
+  const [authKey, setAuthKey] = useState(0);
   const useJourneys = draft.journeys !== undefined;
   const setEndpoint = (i: number, patch: Partial<Endpoint>) =>
     set({ endpoints: draft.endpoints.map((e, j) => (j === i ? { ...e, ...patch } : e)) });
@@ -362,7 +365,15 @@ export default function ScenarioEditor({ id }: { id?: string }) {
           </label>
         </div>
         {useJourneys ? (
-          <JourneyEditor journeys={draft.journeys ?? []} onChange={(journeys) => set({ journeys })} />
+          <JourneyEditor
+            journeys={draft.journeys ?? []}
+            onChange={(journeys) => set({ journeys })}
+            users={draft.auth?.users.map((u) => u.username)}
+            onAuth={(auth) => {
+              set({ auth });
+              setAuthKey((k) => k + 1);
+            }}
+          />
         ) : (
         <>
           <table className="endpoints">
@@ -428,6 +439,24 @@ export default function ScenarioEditor({ id }: { id?: string }) {
           </button>
         </>
         )}
+      </fieldset>
+      )}
+
+      {draft.mode !== 'chaos' && (
+      <fieldset>
+        <legend>Login dos usuários virtuais</legend>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!draft.auth}
+            onChange={(e) => {
+              set({ auth: e.target.checked ? newAuth() : undefined });
+              setAuthKey((k) => k + 1);
+            }}
+          />
+          A aplicação pede login: cada usuário virtual entra com um usuário e manda o token em todas as requisições
+        </label>
+        {draft.auth && <AuthEditor key={authKey} auth={draft.auth} onChange={(auth) => set({ auth })} />}
       </fieldset>
       )}
 
@@ -793,6 +822,10 @@ function CodeFields({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => 
           <input value={code.buildBranch ?? ''} placeholder="main" onChange={(e) => setCode({ buildBranch: e.target.value })} />
         </label>
       </div>
+      <label className="inline" title="Um PR deste repositório que não diz quais cenários rodar é comparado com a base em todos os marcados">
+        <input type="checkbox" checked={!!code.gate} onChange={(e) => setCode({ gate: e.target.checked || undefined })} /> Usar no gate de release
+        (o CI de um PR compara a candidata com a base neste cenário e barra se piorar ou quebrar um SLO; precisa do workflow de build)
+      </label>
     </fieldset>
   );
 }

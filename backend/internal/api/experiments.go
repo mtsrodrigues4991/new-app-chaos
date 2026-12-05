@@ -30,7 +30,7 @@ func (s *Server) createExperiment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// As travas do ambiente valem para os dois lados: B é um alvo como outro qualquer.
-	if err := s.CheckScenario(sc); err != nil {
+	if err := s.checkScenario(sc); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -41,7 +41,7 @@ func (s *Server) createExperiment(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, fmt.Errorf("alvo B: %w", err))
 			return
 		}
-		if err := s.CheckScenario(b); err != nil {
+		if err := s.checkScenario(b); err != nil {
 			writeErr(w, http.StatusBadRequest, fmt.Errorf("alvo B: %w", err))
 			return
 		}

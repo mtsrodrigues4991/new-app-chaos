@@ -29,7 +29,7 @@ func TestImportPostman(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/import/postman", strings.NewReader(string(col))))
 	var res postman.Result
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &res) != nil || len(res.Journeys) != 6 {
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &res) != nil || len(res.Journeys) != 7 || res.Auth == nil {
 		t.Fatalf("importação: %d %s", rec.Code, rec.Body.String()[:min(300, rec.Body.Len())])
 	}
 	rec = httptest.NewRecorder()
