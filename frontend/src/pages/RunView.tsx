@@ -203,6 +203,11 @@ export default function RunView({ id }: { id: string }) {
               experimento · lado {run.experiment.arm}
             </a>
           )}
+          {run.hypothesisId && (
+            <a className="badge" href={`#/hipoteses/${run.hypothesisId}`}>
+              Experimento da hipótese
+            </a>
+          )}
         </nav>
         <div className="toolbar">
           {grafanaLink && (

@@ -209,6 +209,7 @@ func (s *Server) getHypothesis(w http.ResponseWriter, r *http.Request) {
 	}
 	v := HypothesisView{Hypothesis: h, Queue: -1}
 	if d, err := s.Hypotheses.Derived(r.Context(), h); err == nil {
+		d = d.Redacted()
 		v.Derived = &d
 	}
 	active, queued := s.Hypotheses.Busy()

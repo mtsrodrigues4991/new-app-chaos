@@ -51,6 +51,8 @@ type wireStep struct {
 	Body    string   `json:"body"`
 	Headers []wireKV `json:"headers"`
 	Once    bool     `json:"once"`
+	User    string   `json:"user"`
+	NoAuth  bool     `json:"noAuth"`
 	Set     []wireKV `json:"set"`
 	Extract []struct {
 		Name string `json:"name"`
@@ -93,6 +95,7 @@ type wirePlan struct {
 		WarmupSeconds   int    `json:"warmupSeconds"`
 	} `json:"profile"`
 	Keep        []string           `json:"keep"`
+	Users       []wireKV           `json:"users"`
 	Journeys    []wireJourney      `json:"journeys"`
 	Faults      []wireFault        `json:"faults"`
 	ProbePath   string             `json:"probePath"`
@@ -169,7 +172,9 @@ func genSchema(sc scenario.Scenario) map[string]any {
 		"path":    str("Caminho começando com /, com coringas {{variavel}} ou {{$gerador}}"),
 		"body":    str("Corpo (JSON como texto), vazio se não há"),
 		"headers": arr(kv, "Cabeçalhos; vazio se não há"),
-		"once":    boolean("true para rodar só na primeira iteração de cada usuário virtual (ex.: login)"),
+		"once":    boolean("true para rodar só na primeira iteração de cada usuário virtual"),
+		"user":    str("\"Entrar como\": nome de um usuário do login do cenário ou de plan.users; o passo vai com o token dele em vez do token do usuário virtual (teste de acesso a recurso de outra pessoa). Vazio = o usuário virtual"),
+		"noAuth":  boolean("true manda o passo SEM o cabeçalho de login (teste de rota que deveria exigir token)"),
 		"set":     arr(kv, "Variáveis definidas antes da requisição, com coringas"),
 		"extract": arr(obj(map[string]any{"name": str("variável"), "from": enum("", "json", "header"), "path": str("campo do JSON (id, dados.itens[0].id) ou nome do cabeçalho")}), "O que guardar da resposta"),
 		"asserts": arr(obj(map[string]any{
@@ -207,6 +212,7 @@ func genSchema(sc scenario.Scenario) map[string]any {
 			"durationSeconds": integer("Duração da execução (60 a 300 s na maioria dos casos)"),
 			"warmupSeconds":   integer("Aquecimento fora da janela estável (10 a 20 s)"),
 		}),
+		"users":       arr(kv, "Usuários do alvo (name = usuário, value = senha) acrescentados ao login só para o \"entrar como\"; use os de teste que o código ou o seed mostram. Vazio se não precisa"),
 		"keep":        arr(str(""), "Requisições do cenário base mantidas: \"MÉTODO /caminho\" de um endpoint ou o nome de uma jornada; vazio = todas"),
 		"journeys":    arr(obj(map[string]any{"name": str("Nome da jornada"), "weight": integer("Peso relativo"), "steps": arr(step, "Passos em ordem")}), "Jornadas novas, só deste experimento"),
 		"faults":      arr(fault, "Falhas do experimento (uma por vez, sem sobreposição); vazio = nenhuma"),
@@ -246,6 +252,7 @@ Como escrever o experimento (plan):
 - Carga sempre por taxa de chegada (rate > 0). Escolha a taxa e a duração para provocar o sintoma sem exagero: 60 a 300 s na maioria dos casos, no máximo 600 s, aquecimento de 10 a 20 s.
 - Falhas: só os tipos da lista, uma por vez, dentro da duração e depois do aquecimento, com duração suficiente para o efeito aparecer (20 a 60 s). Falha numa dependência só no Kubernetes, e só nos Deployments listados. Para "chamada sem timeout", use latency na dependência (linkOnly: true) com um atraso maior que o timeout que deveria existir.
 - Critérios: descrevem o SINTOMA, não o comportamento correto. Ex.: "p95 durante a falha f1 > 2000" (falta de timeout), "p95 na janela estável > 800" ou "error_rate > 5" (pool pequeno), "recovery_seconds > 30" (recuperação lenta), "checks_failed > 0" numa jornada de segurança. Calibre os limites pelo SLO do cenário e pela execução de referência, quando vier: o limite precisa separar o sintoma do comportamento normal com folga, senão o resultado vira ruído.
+- Login: se o cenário tem "auth", cada usuário virtual já faz o login e manda o cabeçalho em todos os passos; {{token}} e o que o login guarda valem nos passos. Não escreva passo de login. Para agir como outra pessoa, use "user" no passo (um usuário do login ou de plan.users); para testar rota sem token, use "noAuth": true. Sem "auth" no cenário, "user" não funciona.
 - Segurança: escreva uma jornada que faz o que um usuário mal-intencionado faria com a própria API (ex.: logar como um usuário e pedir o recurso de outro; chamar sem o cabeçalho Authorization) e confira o comportamento CORRETO (status 401, 403 ou 404; corpo sem stack trace). A conferência reprova quando a falha de segurança existe, e o critério é checks_failed > 0 naquela jornada (request = nome da jornada). Use os usuários e dados de teste que o código ou o cenário mostram. Nada destrutivo, nada de payload de exploração (injeção, XSS, travamento), e carga baixa (rate de 1 a 5) nesses experimentos: a prova é a resposta errada, não o volume.
 - Coringas: {{variavel}} (definida em set ou guardada em extract), geradores {{$celular}}, {{$cpf}}, {{$cnpj}}, {{$email}}, {{$uuid}}, {{$sufixo}}, {{$digits:N}}, {{$randomInt}}, {{$timestamp}}, {{$vu}}, {{$iter}}; filtros {{x|mascara}}, |maiusculo, |minusculo, |url.
 - repetitions: 2 (3 quando o sintoma esperado for pequeno perto do ruído).
@@ -256,7 +263,7 @@ func describeInput(in GenInput) string {
 	var b strings.Builder
 	sc := in.Scenario
 	b.WriteString("# Cenário base\n\n```json\n")
-	view := sc
+	view := sc.Redacted() // as senhas do login não vão para a IA
 	view.Code = nil
 	js, _ := json.MarshalIndent(view, "", "  ")
 	b.Write(js)
@@ -435,10 +442,16 @@ func toPlan(w wirePlan) oracle.Plan {
 		p.Profile = &scenario.Profile{Type: scenario.ProfileType(w.Profile.Type), Rate: w.Profile.Rate, VUs: w.Profile.VUs,
 			DurationSeconds: w.Profile.DurationSeconds, WarmupSeconds: w.Profile.WarmupSeconds}
 	}
+	for _, u := range w.Users {
+		if n := strings.TrimSpace(u.Name); n != "" {
+			p.Users = append(p.Users, scenario.Credential{Username: n, Password: u.Value})
+		}
+	}
 	for _, j := range w.Journeys {
 		jj := scenario.Journey{Name: j.Name, Weight: max(j.Weight, 1)}
 		for _, s := range j.Steps {
-			st := scenario.Step{Name: s.Name, Method: s.Method, Path: s.Path, Body: s.Body, Headers: kvMap(s.Headers), Once: s.Once}
+			st := scenario.Step{Name: s.Name, Method: s.Method, Path: s.Path, Body: s.Body, Headers: kvMap(s.Headers), Once: s.Once,
+				User: strings.TrimSpace(s.User), NoAuth: s.NoAuth}
 			for _, v := range s.Set {
 				st.Set = append(st.Set, scenario.VarDef{Name: v.Name, Value: v.Value})
 			}

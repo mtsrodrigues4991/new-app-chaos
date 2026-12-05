@@ -561,12 +561,115 @@ export type RunDetail = Run & {
   verdict?: Verdict;
   referenceRunId?: string;
   analysis?: Report;
+  // A hipótese cujo experimento disparou esta execução (ausente nas demais).
+  hypothesisId?: string;
 };
 
 export type LiveEvent =
   | { type: 'windows'; windows: Window[] }
   | { type: 'status'; status: RunStatus; error?: string }
   | { type: 'fault'; fault: FaultEvent };
+
+// --- hipóteses: a IA lê o código e suspeita; um experimento sem IA confirma ou refuta ---
+
+export type HypothesisAxis = 'performance' | 'resilience' | 'security';
+export type HypothesisStatus =
+  | 'proposed'
+  | 'not_runnable'
+  | 'queued'
+  | 'running'
+  | 'confirmed'
+  | 'refuted'
+  | 'inconclusive'
+  | 'failed'
+  | 'dismissed';
+
+// Trecho do código que levantou a suspeita. missing: o arquivo citado não existe no commit lido.
+export type CodeRef = { file: string; line?: number; snippet?: string; url?: string; missing?: boolean };
+
+// Versão do código que a IA leu (pinned: o commit implantado no alvo; senão, o topo do branch).
+export type CodeSnapshot = { repo: string; branch: string; path?: string; commit: string; pinned?: boolean; filesRead?: string[] };
+
+export type CriterionScope = 'steady' | 'fault' | 'run';
+export type CriterionOp = 'gt' | 'gte' | 'lt' | 'lte';
+// Um número que descreve o sintoma: "p95 durante a falha f1 > 2000 ms".
+export type Criterion = { metric: string; scope: CriterionScope; fault?: string; request?: string; op: CriterionOp; value: number };
+
+// Experimento de uma hipótese, aplicado sobre o cenário base (campos vazios = os do cenário).
+export type HypothesisPlan = {
+  mode?: Mode;
+  profile?: Profile;
+  keep?: string[];
+  users?: { username: string; password: string }[];
+  journeys?: Journey[];
+  faults?: Fault[];
+  probePath?: string;
+  criteria: Criterion[];
+  repetitions?: number;
+};
+
+export type CriterionResult = { criterion: Criterion; text: string; measured?: number; holds: boolean; unknown?: boolean; note?: string };
+
+// Uma execução do experimento avaliada pelo oráculo.
+export type Trial = {
+  runId: string;
+  valid: boolean;
+  invalid?: string;
+  saturated?: boolean;
+  reproduced: boolean;
+  results: CriterionResult[];
+  score: number;
+};
+
+export type HypothesisOutcome = 'confirmed' | 'refuted' | 'inconclusive';
+export type HypothesisDecision = { outcome: HypothesisOutcome; valid: number; reproduced: number; reason: string };
+
+export type Hypothesis = {
+  id: string;
+  scenarioId: string;
+  generationId: string;
+  priority: number;
+  axis: HypothesisAxis;
+  title: string;
+  suspicion: string;
+  prediction: string;
+  evidence: CodeRef[] | null;
+  code?: CodeSnapshot;
+  plan: HypothesisPlan;
+  invalid?: string;
+  planEditedBy?: string;
+  status: HypothesisStatus;
+  error?: string;
+  trials: Trial[] | null;
+  decision?: HypothesisDecision;
+  fixIds?: string[];
+  regressionScenarioId?: string;
+  createdAt: string;
+  runBy?: string;
+  startedAt?: string;
+  endedAt?: string;
+};
+
+// GET de uma hipótese: com o cenário que o experimento roda e a posição na fila
+// (0 = rodando agora, -1 = fora da fila).
+export type HypothesisView = Hypothesis & { derived?: Scenario; queue: number };
+
+export type GenerationStatus = 'running' | 'done' | 'failed';
+export type Generation = {
+  id: string;
+  scenarioId: string;
+  status: GenerationStatus;
+  error?: string;
+  overview?: string;
+  count: number;
+  code?: CodeSnapshot;
+  provider?: string;
+  usage?: { model: string; inputTokens: number; outputTokens: number; cacheReadTokens?: number; toolCalls?: number };
+  baseRunId?: string;
+  createdBy?: string;
+  createdAt: string;
+  endedAt?: string;
+};
 
 // text manda o corpo como está (ex.: um documento YAML), em vez de JSON.
 async function call<T>(method: string, path: string, body?: unknown, text?: string): Promise<T> {
@@ -580,8 +683,10 @@ async function call<T>(method: string, path: string, body?: unknown, text?: stri
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error ?? `HTTP ${res.status}`);
   }
-  if (res.status === 204 || res.status === 202) return undefined as T;
-  return res.json();
+  if (res.status === 204) return undefined as T;
+  // 202 pode vir sem corpo (abortar) ou com o que foi aceito (geração de hipóteses, experimento na fila).
+  const raw = await res.text();
+  return (raw ? JSON.parse(raw) : undefined) as T;
 }
 
 // Endereço do Grafana para uma execução: Explore com o p95 HTTP do serviço alvo, no intervalo
@@ -687,6 +792,23 @@ export const api = {
   gates: (repo?: string) => call<Gate[]>('GET', `/api/gates${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
   gate: (id: string) => call<Gate>('GET', `/api/gates/${id}`),
   abortGate: (id: string) => call<void>('POST', `/api/gates/${id}/abort`),
+  generateHypotheses: (scenarioId: string) => call<Generation>('POST', `/api/scenarios/${scenarioId}/hypotheses`),
+  generations: (scenarioId: string) => call<Generation[]>('GET', `/api/hypothesis-generations?scenarioId=${encodeURIComponent(scenarioId)}`),
+  generation: (id: string) => call<Generation>('GET', `/api/hypothesis-generations/${id}`),
+  hypotheses: (scenarioId?: string, generationId?: string) => {
+    const q = new URLSearchParams();
+    if (scenarioId) q.set('scenarioId', scenarioId);
+    if (generationId) q.set('generationId', generationId);
+    const qs = q.toString();
+    return call<Hypothesis[]>('GET', `/api/hypotheses${qs ? `?${qs}` : ''}`);
+  },
+  hypothesis: (id: string) => call<HypothesisView>('GET', `/api/hypotheses/${id}`),
+  updateHypothesisPlan: (id: string, plan: unknown) => call<Hypothesis>('PUT', `/api/hypotheses/${id}/plan`, plan),
+  runHypothesis: (id: string) => call<Hypothesis>('POST', `/api/hypotheses/${id}/run`),
+  abortHypothesis: (id: string) => call<void>('POST', `/api/hypotheses/${id}/abort`),
+  dismissHypothesis: (id: string, dismiss: boolean) => call<Hypothesis>('POST', `/api/hypotheses/${id}/dismiss`, { dismiss }),
+  hypothesisRegression: (id: string) => call<Scenario>('POST', `/api/hypotheses/${id}/regression-scenario`),
+  hypothesisFix: (id: string) => call<FixAttempt>('POST', `/api/hypotheses/${id}/fix`),
   aiSettings: () => call<AISettings>('GET', '/api/settings/ai'),
   saveAISettings: (s: AISettings) => call<AISettings>('PUT', '/api/settings/ai', { provider: s.provider, model: s.model }),
 };
