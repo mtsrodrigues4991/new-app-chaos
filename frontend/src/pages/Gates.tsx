@@ -267,10 +267,17 @@ function ScenarioCard({ r }: { r: GateScenario }) {
           <span className={`badge ${r.stage && r.stage !== 'skipped' ? 'running' : ''}`}>{r.stage ? stageLabel[r.stage] : 'Na fila'}</span>
         )}
       </div>
-      {p && (
+      {p && p.nA > 0 && p.nB > 0 && (
         <p>
           {metricLabel[r.metric]}: base {n(p.medianA)}, candidata {n(p.medianB)} ({p.diffPct > 0 ? '+' : ''}
           {n(p.diffPct)}%, intervalo de 95% de {n(p.loPct)}% a {n(p.hiPct)}%){r.outcome ? ` · ${outcomeLabel[r.outcome]}` : ''}
+        </p>
+      )}
+      {p && (p.nA === 0 || p.nB === 0) && (
+        <p>
+          {metricLabel[r.metric]}: base {p.nA > 0 ? n(p.medianA) : 'sem execução válida'}, candidata{' '}
+          {p.nB > 0 ? n(p.medianB) : 'sem execução válida'}
+          {r.outcome ? ` · ${outcomeLabel[r.outcome]}` : ''}
         </p>
       )}
       {r.reasons.length > 0 && (

@@ -227,6 +227,7 @@ func Judge(e experiment.Experiment, inconclusive string) ScenarioResult {
 	r := e.Result
 	res.Outcome = r.Outcome
 	p := r.Primary
+	fillMedians(&p, e)
 	res.Primary = &p
 	blocked := false
 
@@ -234,7 +235,18 @@ func Judge(e experiment.Experiment, inconclusive string) ScenarioResult {
 	switch r.Outcome {
 	case stats.Worsened:
 		blocked = true
-		res.Reasons = append(res.Reasons, fmt.Sprintf("piorou: %s de %.2f para %.2f (%+.1f%%)", metric, p.MedianA, p.MedianB, p.DiffPct))
+		switch {
+		case p.Outcome == stats.Worsened:
+			res.Reasons = append(res.Reasons, fmt.Sprintf("piorou: %s de %.2f para %.2f (%+.1f%%)", metric, p.MedianA, p.MedianB, p.DiffPct))
+		case saturationNote(r.Notes) != "":
+			// A candidata não aguentou a carga: as execuções dela saem da conta e a métrica
+			// principal fica sem valor do lado B. O motivo é a saturação, não a mediana.
+			why := "piorou: " + saturationNote(r.Notes)
+			if a, b, ok := saturatedMedians(e); ok {
+				why += fmt.Sprintf(" (%s: %.2f na referência e %.2f na candidata, contando as execuções saturadas)", metric, a, b)
+			}
+			res.Reasons = append(res.Reasons, why)
+		}
 		for _, g := range r.Guards {
 			if g.Outcome == stats.Worsened {
 				res.Reasons = append(res.Reasons, fmt.Sprintf("guarda %s piorou: de %.2f para %.2f (%+.1f%%)", MetricLabel(g.Metric), g.MedianA, g.MedianB, g.DiffPct))
@@ -308,4 +320,57 @@ func MetricLabel(m string) string {
 		return l
 	}
 	return m
+}
+
+// fillMedians completa as medianas de uma comparação que não chegou a ser feita (um lado sem
+// execuções válidas): stats.Compare deixa as duas em zero, e o relatório mostraria "0 → 0".
+func fillMedians(p *stats.Comparison, e experiment.Experiment) {
+	if p.NA > 0 && p.NB > 0 {
+		return
+	}
+	for _, arm := range []string{experiment.ArmA, experiment.ArmB} {
+		var v []float64
+		for _, run := range e.Runs {
+			if run.Arm == arm && run.Valid {
+				if x, ok := run.Values[e.Metric.Name]; ok {
+					v = append(v, x)
+				}
+			}
+		}
+		if len(v) == 0 {
+			continue
+		}
+		if arm == experiment.ArmA {
+			p.NA, p.MedianA = len(v), stats.Median(v)
+		} else {
+			p.NB, p.MedianB = len(v), stats.Median(v)
+		}
+	}
+}
+
+// saturationNote é a nota do experimento que decidiu pelo gerador saturado (vazio se não houve).
+func saturationNote(notes []string) string {
+	for _, n := range notes {
+		if strings.HasPrefix(n, "Gerador saturado") {
+			return strings.TrimSuffix(n, ".")
+		}
+	}
+	return ""
+}
+
+// saturatedMedians são as medianas da métrica principal de cada lado contando também as
+// execuções que saturaram o gerador (fora da conta da decisão), só para dar a ordem de grandeza.
+func saturatedMedians(e experiment.Experiment) (a, b float64, ok bool) {
+	vals := map[string][]float64{}
+	for _, run := range e.Runs {
+		if (run.Valid || run.Saturated) && !run.Warmup {
+			if x, has := run.Values[e.Metric.Name]; has {
+				vals[run.Arm] = append(vals[run.Arm], x)
+			}
+		}
+	}
+	if len(vals[experiment.ArmA]) == 0 || len(vals[experiment.ArmB]) == 0 {
+		return 0, 0, false
+	}
+	return stats.Median(vals[experiment.ArmA]), stats.Median(vals[experiment.ArmB]), true
 }

@@ -412,3 +412,29 @@ func TestGateBlocksWhenTheHypothesisSymptomReturns(t *testing.T) {
 		t.Fatalf("sem o sintoma, aprova: %+v", g)
 	}
 }
+
+// Candidata que satura o gerador: sem execução válida em B, a decisão vem da nota de saturação,
+// e o relatório não pode mostrar "0.00 → 0.00 (+0%)".
+func TestJudgeSaturated(t *testing.T) {
+	var runs []experiment.ArmRun
+	for i := 0; i < 5; i++ {
+		runs = append(runs, experiment.ArmRun{Arm: "A", Valid: true, Values: map[string]float64{experiment.MetricP95: 92.6}})
+		runs = append(runs, experiment.ArmRun{Arm: "B", Saturated: true, Values: map[string]float64{experiment.MetricP95: 1295.9}})
+	}
+	runs = append(runs, experiment.ArmRun{Arm: "B", Warmup: true, Values: map[string]float64{experiment.MetricP95: 9999}})
+	e := experiment.Experiment{ID: "e", Spec: experiment.Spec{Metric: experiment.Metric{Name: experiment.MetricP95}}, Status: experiment.Completed, Runs: runs,
+		Result: &experiment.Result{Outcome: stats.Worsened, Primary: stats.Comparison{NA: 5, Outcome: stats.Inconclusive},
+			Notes: []string{"Métrica principal: x.", "Gerador saturado só em B: em 5 execuções, B prendeu todos os VUs."}}}
+	got := Judge(e, InconclusiveBlock)
+	why := strings.Join(got.Reasons, " | ")
+	if got.Decision != Blocked || !strings.Contains(why, "piorou: Gerador saturado só em B") || !strings.Contains(why, "92.60 na referência e 1295.90 na candidata") {
+		t.Fatalf("saturação: %s %v", got.Decision, got.Reasons)
+	}
+	if got.Primary.MedianA != 92.6 || got.Primary.NB != 0 {
+		t.Fatalf("medianas: %+v", got.Primary)
+	}
+	md := Markdown(Gate{Status: Done, Decision: Blocked, Results: []ScenarioResult{got}}, "")
+	if strings.Contains(md, "0.00") || !strings.Contains(md, "| 92.60 | — (nenhuma execução válida) | — |") {
+		t.Fatalf("relatório:\n%s", md)
+	}
+}
