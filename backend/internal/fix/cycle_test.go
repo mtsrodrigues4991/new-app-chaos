@@ -253,3 +253,56 @@ func TestMetricFor(t *testing.T) {
 		t.Errorf("cenário só de caos mede a nota: %s", got)
 	}
 }
+
+type fakeHypotheses struct {
+	sc     scenario.Scenario
+	judged string
+}
+
+func (f *fakeHypotheses) ScenarioFor(context.Context, string) (scenario.Scenario, error) {
+	return f.sc, nil
+}
+func (f *fakeHypotheses) Judge(_ context.Context, id, fixID string, e experiment.Experiment) (string, string, error) {
+	f.judged = id + " " + fixID + " " + e.ID
+	return "fixed", "o sintoma apareceu na versão atual e sumiu na corrigida.", nil
+}
+
+// Correção de uma hipótese: o re-teste roda o experimento da hipótese (não o cenário base), com
+// o mínimo de execuções, e o oráculo dela vai para a tentativa e para o PR.
+func TestCycleOfHypothesisUsesItsExperimentAndOracle(t *testing.T) {
+	needGit(t)
+	derived := k8sScenario()
+	derived.Profile.Rate = 300
+	derived.Name = "pix · hipótese: pool pequeno"
+	hyps := &fakeHypotheses{sc: derived}
+	b, envs, exps := &fakeBuilder{}, &fakeEnvs{}, &fakeExperiments{outcome: stats.Improved}
+	sb := &fakeSandbox{results: []sandbox.Result{{Applied: true, Diff: rootDiff, TestExit: 0}}}
+	m := setup(t, sb, &fakePublisher{})
+	m.Builder, m.Envs, m.Experiments, m.Scenarios, m.CyclePoll = b, envs, exps, fakeScenarios{k8sScenario()}, time.Millisecond
+	m.Hypotheses = hyps
+	at := attempt("a1")
+	at.HypothesisID = "h1"
+	m.Create(context.Background(), at)
+	if _, err := m.Approve(context.Background(), "a1", "mateus"); err != nil {
+		t.Fatal(err)
+	}
+	var a Attempt
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		a, _ = m.Get(context.Background(), "a1")
+		if a.Cycle != nil && (a.Cycle.Stage == StageDone || a.Cycle.Stage == StageFailed) && a.Cycle.CleanedUp {
+			break
+		}
+	}
+	if a.Cycle == nil || a.Cycle.Stage != StageDone || a.Cycle.Oracle == nil || a.Cycle.Oracle.Outcome != "fixed" {
+		t.Fatalf("ciclo: %+v", a.Cycle)
+	}
+	if exps.sc.Profile.Rate != 300 || exps.spec.MinRuns != stats.MinRuns || exps.spec.MaxRuns != stats.MinRuns+1 || !strings.Contains(exps.spec.Name, "hipótese") {
+		t.Fatalf("o re-teste não rodou o experimento da hipótese: taxa %d, spec %+v", exps.sc.Profile.Rate, exps.spec)
+	}
+	if hyps.judged != "h1 a1 exp1" {
+		t.Fatalf("oráculo: %q", hyps.judged)
+	}
+	if len(b.comments) != 1 || !strings.Contains(b.comments[0], "Sintoma da hipótese: ✅ **Corrigida**") {
+		t.Fatalf("comentário: %v", b.comments)
+	}
+}

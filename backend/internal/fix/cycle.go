@@ -32,7 +32,23 @@ type Cycle struct {
 	Outcome      stats.Outcome `json:"outcome,omitempty"`
 	// Commented: o resultado foi escrito no PR. CleanedUp: as cópias foram apagadas do cluster.
 	Commented bool `json:"commented"`
-	CleanedUp bool `json:"cleanedUp"`
+	// Oracle é o que os critérios da hipótese disseram nas duas versões (só com HypothesisID).
+	Oracle    *OracleCheck `json:"oracle,omitempty"`
+	CleanedUp bool         `json:"cleanedUp"`
+}
+
+// OracleCheck resume o oráculo da hipótese no re-teste: Outcome é "fixed", "not_fixed" ou
+// "inconclusive"; o detalhe por execução fica na hipótese.
+type OracleCheck struct {
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason"`
+}
+
+// Hypotheses dá o experimento de uma hipótese e julga o re-teste pelos critérios dela (o
+// hypothesis.Manager).
+type Hypotheses interface {
+	ScenarioFor(ctx context.Context, id string) (scenario.Scenario, error)
+	Judge(ctx context.Context, id, fixID string, e experiment.Experiment) (outcome, reason string, err error)
 }
 
 // Builder constrói imagens no CI do repositório alvo e comenta no PR (o ghpr.Client).
@@ -109,6 +125,14 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 		skip("o cenário da execução não existe mais")
 		return
 	}
+	hyp := a.HypothesisID != "" && m.Hypotheses != nil
+	if hyp {
+		// O re-teste roda o experimento da hipótese (o mesmo que a confirmou), não o cenário base.
+		if sc, err = m.Hypotheses.ScenarioFor(ctx, a.HypothesisID); err != nil {
+			skip("o experimento da hipótese não roda no cenário atual: " + err.Error())
+			return
+		}
+	}
 	if why := p.Ready(sc); why != "" {
 		if sc.Code == nil || sc.Code.BuildWorkflow == "" || sc.Code.Image == "" {
 			why += ": o ciclo para no PR"
@@ -119,6 +143,12 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 	// As cópias A e B são sempre recém-criadas, e um Deployment novo mede diferente nas primeiras
 	// execuções com falha (Etapa 0b): as duas primeiras de cada lado não contam.
 	spec := experiment.Spec{ScenarioID: sc.ID, Name: "Correção: " + a.Title, Metric: MetricFor(a.Metric, sc), WarmupRuns: 2}
+	if hyp {
+		// Quem decide é o oráculo da hipótese; a métrica do A/B é complemento. O mínimo da
+		// estatística basta e o teto fica perto dele, para o re-teste caber numa demonstração.
+		spec.Name = "Correção da hipótese: " + a.Title
+		spec.MinRuns, spec.MaxRuns = stats.MinRuns, stats.MinRuns+1
+	}
 	spec.Normalize()
 	if err := spec.Validate(sc); err != nil {
 		skip("o cenário não serve para um experimento A/B: " + err.Error())
@@ -174,6 +204,14 @@ func (m *Manager) cycle(ctx context.Context, a *Attempt) {
 	}
 	e := res.Experiment
 	c.Outcome = e.Result.Outcome
+	if hyp {
+		if o, why, err := m.Hypotheses.Judge(ctx, a.HypothesisID, a.ID, e); err != nil {
+			c.Oracle = &OracleCheck{Outcome: "inconclusive", Reason: "o oráculo da hipótese não avaliou o re-teste: " + err.Error()}
+		} else {
+			c.Oracle = &OracleCheck{Outcome: o, Reason: why}
+		}
+		m.save(a)
+	}
 	if err := m.Builder.Comment(ctx, a.Repo, a.PR.Number, resultComment(*a, e, m.AppURL)); err != nil {
 		c.Stage, c.Note = StageFailed, strings.TrimSpace("o experimento decidiu, mas o comentário no PR falhou: "+err.Error()+" "+c.Note)
 		m.save(a)
@@ -188,6 +226,12 @@ var outcomeText = map[stats.Outcome]string{
 	stats.Worsened:     "❌ **Piorou**",
 	stats.NoDifference: "➖ **Sem diferença**",
 	stats.Inconclusive: "❔ **Inconclusivo**",
+}
+
+var oracleText = map[string]string{
+	"fixed":        "✅ **Corrigida**",
+	"not_fixed":    "❌ **Não corrigida**",
+	"inconclusive": "❔ **Inconclusivo**",
 }
 
 var metricText = map[string]string{
@@ -208,6 +252,13 @@ func resultComment(a Attempt, e experiment.Experiment, appURL string) string {
 	row("**"+metricText[e.Metric.Name]+"** (principal)", r.Primary)
 	for _, g := range r.Guards {
 		row("guarda: "+metricText[g.Metric], g.Comparison)
+	}
+	if a.Cycle != nil && a.Cycle.Oracle != nil {
+		o := a.Cycle.Oracle
+		fmt.Fprintf(&b, "\n### Sintoma da hipótese: %s\n\nOs critérios da hipótese que esta correção quer resolver, nas mesmas execuções: %s\n", oracleText[o.Outcome], o.Reason)
+		if appURL != "" {
+			fmt.Fprintf(&b, "\nHipótese: %s/#/hipoteses/%s\n", strings.TrimRight(appURL, "/"), a.HypothesisID)
+		}
 	}
 	fmt.Fprintf(&b, "\n- Execuções válidas: %d de A e %d de B (%d no total).\n", r.Primary.NA, r.Primary.NB, len(e.Runs))
 	if a.Expected != "" {

@@ -60,11 +60,14 @@ type Attempt struct {
 	RunID      string `json:"runId"`
 	ScenarioID string `json:"scenarioId"`
 	// A correção, como a IA sugeriu no relatório da execução.
-	FixIndex int    `json:"fixIndex"`
-	Title    string `json:"title"`
-	Detail   string `json:"detail"`
-	Metric   string `json:"metric,omitempty"`   // o que deve melhorar
-	Expected string `json:"expected,omitempty"` // quanto
+	FixIndex int `json:"fixIndex"`
+	// HypothesisID é a hipótese confirmada que a correção quer resolver ("" = veio da análise de
+	// uma execução). Com ela, o re-teste roda o experimento da hipótese e o oráculo dela decide.
+	HypothesisID string `json:"hypothesisId,omitempty"`
+	Title        string `json:"title"`
+	Detail       string `json:"detail"`
+	Metric       string `json:"metric,omitempty"`   // o que deve melhorar
+	Expected     string `json:"expected,omitempty"` // quanto
 	// De onde vem o código e para onde vai o PR.
 	Repo       string `json:"repo"`
 	BaseBranch string `json:"baseBranch"`

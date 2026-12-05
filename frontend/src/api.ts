@@ -445,6 +445,8 @@ export type FixCycle = {
   outcome?: Outcome;
   commented: boolean;
   cleanedUp: boolean;
+  // Só nas correções de uma hipótese: os critérios dela nas duas versões.
+  oracle?: { outcome: FixOutcome; reason: string };
 };
 // Tentativa de transformar uma correção sugerida num PR em rascunho.
 export type FixAttempt = {
@@ -452,6 +454,7 @@ export type FixAttempt = {
   runId: string;
   scenarioId: string;
   fixIndex: number;
+  hypothesisId?: string; // a correção veio de uma hipótese confirmada
   title: string;
   detail: string;
   metric?: string;
@@ -624,6 +627,20 @@ export type Trial = {
 export type HypothesisOutcome = 'confirmed' | 'refuted' | 'inconclusive';
 export type HypothesisDecision = { outcome: HypothesisOutcome; valid: number; reproduced: number; reason: string };
 
+// O oráculo da hipótese no re-teste de uma correção: os mesmos critérios nas versões A e B.
+export type FixOutcome = 'fixed' | 'not_fixed' | 'inconclusive';
+export type FixCheck = {
+  fixId: string;
+  experimentId: string;
+  outcome: FixOutcome;
+  reason: string;
+  a: HypothesisDecision;
+  b: HypothesisDecision;
+  trialsA: Trial[];
+  trialsB: Trial[];
+  checkedAt: string;
+};
+
 export type Hypothesis = {
   id: string;
   scenarioId: string;
@@ -643,6 +660,7 @@ export type Hypothesis = {
   trials: Trial[] | null;
   decision?: HypothesisDecision;
   fixIds?: string[];
+  fixChecks?: FixCheck[];
   regressionScenarioId?: string;
   createdAt: string;
   runBy?: string;

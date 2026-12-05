@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, FixAttempt, FixCycle, FixStatus, Outcome } from '../api';
+import { api, FixAttempt, FixCycle, FixOutcome, FixStatus, Outcome } from '../api';
 
 const statusLabel: Record<FixStatus, string> = {
   awaiting_approval: 'Esperando aprovação',
@@ -137,6 +137,11 @@ export function FixView({ id }: { id: string }) {
         </div>
         <p>{a.detail}</p>
         <p className="muted small">
+          {a.hypothesisId && (
+            <>
+              Hipótese <a href={`#/hipoteses/${a.hypothesisId}`}>#{a.hypothesisId.slice(0, 8)}</a> ·{' '}
+            </>
+          )}
           Execução <a href={`#/execucoes/${a.runId}`}>#{a.runId.slice(0, 8)}</a> · repositório <span className="mono">{a.repo}</span>, commit{' '}
           <code>{a.commit.slice(0, 12)}</code>, PR para <span className="mono">{a.baseBranch}</span> · build:{' '}
           <code>{a.testCommand}</code> em <code>{a.testImage}</code>
@@ -263,6 +268,9 @@ const outcomeLabel: Record<Outcome, string> = {
 };
 const outcomeClass: Record<Outcome, string> = { melhorou: 'resiliente', piorou: 'fragil', sem_diferenca: '', inconclusivo: 'atencao' };
 
+export const fixOutcomeLabel: Record<FixOutcome, string> = { fixed: 'Corrigida', not_fixed: 'Não corrigida', inconclusive: 'Inconclusivo' };
+export const fixOutcomeClass: Record<FixOutcome, string> = { fixed: 'resiliente', not_fixed: 'fragil', inconclusive: 'atencao' };
+
 // O que aconteceu depois do PR: a versão atual (A) contra a do PR (B).
 function CycleCard({ a }: { a: FixAttempt }) {
   const c = a.cycle!;
@@ -277,6 +285,17 @@ function CycleCard({ a }: { a: FixAttempt }) {
         <p style={{ fontSize: 20, margin: '12px 0' }}>
           <span className={`grade-chip ${outcomeClass[c.outcome]}`}>{outcomeLabel[c.outcome]}</span>
         </p>
+      )}
+      {c.oracle && (
+        <div className="notice">
+          <p style={{ margin: '0 0 4px' }}>
+            <b>Sintoma da hipótese:</b>{' '}
+            <span className={`grade-chip ${fixOutcomeClass[c.oracle.outcome]}`}>{fixOutcomeLabel[c.oracle.outcome]}</span>
+          </p>
+          <p className="small" style={{ margin: 0 }}>
+            {c.oracle.reason} <a href={`#/hipoteses/${a.hypothesisId}`}>Ver na hipótese</a>
+          </p>
+        </div>
       )}
       {c.note && <p className={c.stage === 'failed' ? 'error' : 'muted'}>{c.note}</p>}
       <ul className="small">

@@ -51,6 +51,7 @@ type Manager struct {
 	Envs        Envs
 	Experiments Experiments
 	Scenarios   Scenarios
+	Hypotheses  Hypotheses // opcional: re-teste das correções que vêm de uma hipótese
 	CyclePoll   time.Duration
 
 	mu      sync.Mutex
