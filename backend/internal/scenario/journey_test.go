@@ -129,3 +129,39 @@ func TestRedacted(t *testing.T) {
 		t.Fatalf("o original não pode mudar: %+v", sc.Auth)
 	}
 }
+
+func TestCoverage(t *testing.T) {
+	sc := journeyScenario(Journey{Name: "j", Weight: 1, Steps: []Step{
+		{Name: "cria", Method: "POST", Path: "/app/api/itens", Asserts: []Assertion{{Source: AssertStatus, Op: OpEquals, Value: "201"}}},
+		{Name: "lê", Method: "GET", Path: "/app/api/itens/{{id}}"},
+		{Name: "novo", Method: "GET", Path: "/app/api/itens/novo?x=1"},
+		{Name: "anônimo", Method: "GET", Path: "/app/api/itens/{{id}}", NoAuth: true, Asserts: []Assertion{{Source: AssertStatus, Op: OpEquals, Value: "401"}}},
+		{Name: "alheio", Method: "GET", Path: "/app/api/itens/{{id}}", User: "b", Asserts: []Assertion{{Source: AssertStatus, Op: OpEquals, Value: "404"}}},
+		{Name: "fora", Method: "GET", Path: "/outra"},
+	}})
+	sc.Catalog = &Catalog{Operations: []Operation{
+		{Method: "POST", Path: "/api/itens", Responses: []string{"201", "422"}, Secured: true},
+		{Method: "GET", Path: "/api/itens/{id}", Responses: []string{"200", "401", "404", "5XX"}, Secured: true},
+		{Method: "GET", Path: "/api/itens/novo", Responses: []string{"200"}},
+		{Method: "DELETE", Path: "/api/itens/{id}", Secured: true},
+	}}
+	c := sc.CoverageOf()
+	if c.Operations != 4 || c.Covered != 3 || c.Pct != 75 || c.Secured != 3 || c.SecuredNoAuth != 1 || c.SecuredOtherUser != 1 {
+		t.Fatalf("cobertura: %+v", c)
+	}
+	if it := c.Items[0]; strings.Join(it.Checked, ",") != "201" || strings.Join(it.Unchecked, ",") != "422" {
+		t.Fatalf("POST: %+v", it)
+	}
+	if it := c.Items[1]; len(it.Steps) != 3 || strings.Join(it.Checked, ",") != "2xx,401,404" || strings.Join(it.Unchecked, ",") != "5XX" || !it.NoAuth || !it.OtherUser {
+		t.Fatalf("GET por id: %+v", it)
+	}
+	if it := c.Items[2]; len(it.Steps) != 1 || it.Steps[0] != "j › novo" {
+		t.Fatalf("/novo ganha do {id}: %+v", it)
+	}
+	if len(c.Outside) != 1 || c.Outside[0] != "j › fora" {
+		t.Fatalf("fora do catálogo: %v", c.Outside)
+	}
+	if (Scenario{}).CoverageOf() != nil {
+		t.Fatal("sem catálogo não há cobertura")
+	}
+}

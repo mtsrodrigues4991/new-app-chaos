@@ -81,6 +81,9 @@ func (s *Server) Router() http.Handler {
 	r.Post("/api/scenarios/{id}/runs", s.startRun)
 	r.Put("/api/scenarios/{id}/reference", s.setReference)
 	r.Post("/api/import/postman", s.importPostman)
+	r.Post("/api/import/openapi", s.importOpenAPI)
+	r.Post("/api/import/openapi/fetch", s.fetchOpenAPI)
+	r.Post("/api/coverage", s.coverage)
 
 	r.Get("/api/runs", s.listRuns)
 	r.Get("/api/runs/{id}", s.getRun)

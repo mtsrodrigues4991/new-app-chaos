@@ -3,12 +3,13 @@ module github.com/mtsrodrigues4991/new-app-chaos/backend
 go 1.25
 
 require (
+	github.com/anthropics/anthropic-sdk-go/v2 v2.9.0
 	github.com/go-chi/chi/v5 v5.2.1
+	go.yaml.in/yaml/v4 v4.0.0-rc.2
 	modernc.org/sqlite v1.34.4
 )
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.9.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -30,7 +31,6 @@ require (
 	go.opentelemetry.io/otel v1.33.0 // indirect
 	go.opentelemetry.io/otel/metric v1.33.0 // indirect
 	go.opentelemetry.io/otel/trace v1.33.0 // indirect
-	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	golang.org/x/sync v0.16.0 // indirect
 	golang.org/x/sys v0.35.0 // indirect
 	modernc.org/gc/v3 v3.0.0-20240107210532-573471604cb6 // indirect

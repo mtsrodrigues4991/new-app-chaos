@@ -246,6 +246,7 @@ docs/                especificação e funcionalidades
 
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
 - **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
+- **Etapa 1, fase 3, rotas do alvo (OpenAPI):** catálogo importado do alvo (`/v3/api-docs`) ou de arquivo, com a cobertura do cenário: rotas exercitadas, respostas conferidas e rotas com login testadas sem login e como outro usuário.
 
 ### 📋 Backlog
 

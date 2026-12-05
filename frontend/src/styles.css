@@ -455,3 +455,12 @@ body.print-mode .tab-panel[hidden] { display: flex; }
 .pair.assert input.mono:not(.grow) { width: 160px; flex: none; }
 .pair.assert .grow { min-width: 120px; }
 .journeys ul.warnings, .journeys ul.wildcards { margin: 4px 0 6px; padding-left: 18px; }
+
+/* Catálogo de rotas (OpenAPI) e cobertura */
+.coverage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 8px 0; }
+.coverage-tiles .tile.warn .tile-value { color: var(--status-warning-text); }
+table.coverage { width: 100%; }
+table.coverage td { vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--border); }
+table.coverage tr.uncovered td:first-child .mono { color: var(--muted); }
+.chip { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; margin: 0 4px 2px 0; font-size: 12px; color: var(--muted); }
+.chip.ok { border-color: var(--status-good); color: var(--status-good); }
