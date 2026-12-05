@@ -278,7 +278,7 @@ Como escrever o experimento (plan):
 - Falhas: só os tipos da lista, uma por vez, dentro da duração e depois do aquecimento, com duração suficiente para o efeito aparecer (20 a 60 s). Falha numa dependência só no Kubernetes, e só nos Deployments listados. Para "chamada sem timeout", use latency na dependência (linkOnly: true) com um atraso maior que o timeout que deveria existir.
 - Critérios: descrevem o SINTOMA, não o comportamento correto. Ex.: "p95 durante a falha f1 > 2000" (falta de timeout), "p95 na janela estável > 800" ou "error_rate > 5" (pool pequeno), "recovery_seconds > 30" (recuperação lenta), "checks_failed > 0" numa jornada de segurança. Calibre os limites pelo SLO do cenário e pela execução de referência, quando vier: o limite precisa separar o sintoma do comportamento normal com folga, senão o resultado vira ruído.
 - Login: se o cenário tem "auth", cada usuário virtual já faz o login e manda o cabeçalho em todos os passos; {{token}} e o que o login guarda valem nos passos. Não escreva passo de login. Para agir como outra pessoa, use "user" no passo (um usuário do login ou de plan.users); para testar rota sem token, use "noAuth": true. Sem "auth" no cenário, "user" não funciona.
-- Segurança: escreva uma jornada que faz o que um usuário mal-intencionado faria com a própria API (ex.: logar como um usuário e pedir o recurso de outro; chamar sem o cabeçalho Authorization) e confira o comportamento CORRETO (status 401, 403 ou 404; corpo sem stack trace). A conferência reprova quando a falha de segurança existe, e o critério é checks_failed > 0 naquela jornada (request = nome da jornada). Use os usuários e dados de teste que o código ou o cenário mostram. Nada destrutivo, nada de payload de exploração (injeção, XSS, travamento), e carga baixa (rate de 1 a 5) nesses experimentos: a prova é a resposta errada, não o volume.
+- Segurança: escreva uma jornada que faz o que um usuário mal-intencionado faria com a própria API (ex.: logar como um usuário e pedir o recurso de outro; chamar sem o cabeçalho Authorization) e confira o comportamento CORRETO (status 401, 403 ou 404; corpo sem stack trace). A conferência reprova quando a falha de segurança existe, e o critério é checks_failed > 0 naquela jornada (scope steady, request = nome da jornada). Use os usuários e dados de teste que o código ou o cenário mostram. Nada destrutivo, nada de payload de exploração (injeção, XSS, travamento), e carga baixa (rate de 1 a 5) nesses experimentos: a prova é a resposta errada, não o volume.
 - Estado que se esgota: cada execução do experimento (e do re-teste A/B de uma correção, que roda o mesmo plano mais de 10 vezes) encontra o banco como a anterior deixou. Se o sintoma depende de contas "frescas" (ex.: corrida no limite de chaves por conta, que só aparece enquanto a conta enche), use usersPerRun para cada execução começar com outra faixa de usuários do login, e confira no cenário que a lista tem usuários suficientes.
 - Invariantes (segurança e consistência SOB carga e caos): quando a pergunta é "a regra continua valendo enquanto o alvo está sob pressão ou com uma dependência falhando?", use plan.invariants em vez de uma jornada da carga. Uma invariante é conferida por um cliente próprio a cada everySeconds, durante a execução inteira, com a prova (requisição e resposta) guardada; o setup cria o que for preciso (ex.: o dono cria a chave) e o check confere o comportamento correto (ex.: outro usuário pede a chave e recebe 403 ou 404). O critério é invariant_violations > 0 (scope run, ou scope fault com a falha, para "quebra durante a falha"; request = id da invariante). Exemplos: autorização que falha aberta quando o banco ou o cache cai, limite de chaves que estoura sob concorrência, erro 5xx que vaza detalhe interno durante a falha. A carga pode ser a do cenário (keep vazio) e a invariante vem por cima.
 - Coringas: {{variavel}} (definida em set ou guardada em extract), geradores {{$celular}}, {{$cpf}}, {{$cnpj}}, {{$email}}, {{$uuid}}, {{$sufixo}}, {{$digits:N}}, {{$randomInt}}, {{$timestamp}}, {{$vu}}, {{$iter}}; filtros {{x|mascara}}, |maiusculo, |minusculo, |url.
@@ -492,7 +492,7 @@ func toSteps(ws []wireStep) []scenario.Step {
 }
 
 func toPlan(w wirePlan) oracle.Plan {
-	p := oracle.Plan{Mode: scenario.Mode(w.Mode), UsersPerRun: max(w.UsersPerRun, 0), Keep: w.Keep, ProbePath: w.ProbePath, Criteria: w.Criteria, Repetitions: w.Repetitions}
+	p := oracle.Plan{Mode: scenario.Mode(w.Mode), UsersPerRun: max(w.UsersPerRun, 0), Keep: w.Keep, ProbePath: w.ProbePath, Criteria: steadyPerRequest(w.Criteria), Repetitions: w.Repetitions}
 	if w.Profile.DurationSeconds > 0 {
 		p.Profile = &scenario.Profile{Type: scenario.ProfileType(w.Profile.Type), Rate: w.Profile.Rate, VUs: w.Profile.VUs,
 			DurationSeconds: w.Profile.DurationSeconds, WarmupSeconds: w.Profile.WarmupSeconds}
@@ -547,4 +547,17 @@ func jsonObject(text string) string {
 		return t[i : j+1]
 	}
 	return t
+}
+
+// steadyPerRequest põe na janela estável o critério por requisição que veio com scope "run": só a
+// janela estável tem números por requisição, e a IA às vezes escreve "run" para "a execução
+// inteira" (visto no pix: a hipótese da corrida no limite saiu "não executável" por isso). As
+// invariantes continuam aceitando run e fault.
+func steadyPerRequest(cs []oracle.Criterion) []oracle.Criterion {
+	for i, c := range cs {
+		if c.Request != "" && c.Metric != oracle.MetricInvariants && c.Scope == oracle.ScopeRun {
+			cs[i].Scope = oracle.ScopeSteady
+		}
+	}
+	return cs
 }
