@@ -54,7 +54,11 @@ func Markdown(g Gate, appURL string) string {
 				continue
 			}
 			p := r.Primary
-			fmt.Fprintf(&b, "| %s | %s | %.2f | %.2f | %+.1f%% | %s |\n", r.Name, MetricLabel(r.Metric), p.MedianA, p.MedianB, p.DiffPct, DecisionText(r.Decision))
+			ma, mb, diff := median(p.MedianA, p.NA), median(p.MedianB, p.NB), "—"
+			if p.NA > 0 && p.NB > 0 {
+				diff = fmt.Sprintf("%+.1f%%", p.DiffPct)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", r.Name, MetricLabel(r.Metric), ma, mb, diff, DecisionText(r.Decision))
 		}
 		b.WriteString("\n")
 		for _, r := range g.Results {
@@ -88,4 +92,13 @@ func orDash(s string, empty bool, alt string) string {
 		return alt
 	}
 	return s
+}
+
+// median formata a mediana de um lado; "—" quando o lado não tem execução válida (ex.: a
+// candidata saturou o gerador em todas).
+func median(v float64, n int) string {
+	if n == 0 {
+		return "— (nenhuma execução válida)"
+	}
+	return fmt.Sprintf("%.2f", v)
 }
