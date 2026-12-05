@@ -228,9 +228,11 @@ type Scenario struct {
 	// (passos em sequência, com variáveis e conferências), sorteada pelo peso.
 	Journeys []Journey `json:"journeys,omitempty"`
 	// Auth, quando há, é o login dos usuários virtuais (vale para endpoints e jornadas).
-	Auth    *Auth   `json:"auth,omitempty"`
-	Profile Profile `json:"profile"`
-	Faults  []Fault `json:"faults,omitempty"`
+	Auth *Auth `json:"auth,omitempty"`
+	// Catalog é o catálogo de rotas do alvo (OpenAPI importado), para medir a cobertura.
+	Catalog *Catalog `json:"catalog,omitempty"`
+	Profile Profile  `json:"profile"`
+	Faults  []Fault  `json:"faults,omitempty"`
 	// ProbePath é o endpoint consultado a cada 1 s no modo só caos (ex.: /health).
 	ProbePath string `json:"probePath,omitempty"`
 	// SLO ausente (cenários antigos) usa DefaultSLO.
@@ -321,6 +323,9 @@ func (s Scenario) Validate() error {
 		}
 		if s.Auth != nil {
 			errs = append(errs, validateAuth(s.Auth)...)
+		}
+		if s.Catalog != nil {
+			errs = append(errs, validateCatalog(s.Catalog)...)
 		}
 		if s.Profile.VUs < 1 || s.Profile.VUs > 5000 {
 			errs = append(errs, "VUs deve estar entre 1 e 5000")
