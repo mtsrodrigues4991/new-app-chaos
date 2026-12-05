@@ -2,8 +2,8 @@ package hypothesis
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -273,5 +273,18 @@ func TestGenerateSchemaTooLarge(t *testing.T) {
 	}
 	if len(res.Drafts) != 2 || len(p.reqs) != 2 || p.reqs[1].Schema != nil || !strings.Contains(p.reqs[1].System, "JSON Schema") {
 		t.Fatalf("deveria repetir sem esquema forçado e ler o JSON do texto: %d rascunhos, %d pedidos", len(res.Drafts), len(p.reqs))
+	}
+}
+
+// Critério por requisição com scope "run" vira janela estável; invariantes e critérios sem
+// requisição ficam como vieram.
+func TestSteadyPerRequest(t *testing.T) {
+	got := steadyPerRequest([]oracle.Criterion{
+		{Metric: oracle.MetricChecksFail, Scope: oracle.ScopeRun, Request: "Corrida no limite"},
+		{Metric: oracle.MetricChecksFail, Scope: oracle.ScopeRun},
+		{Metric: oracle.MetricInvariants, Scope: oracle.ScopeRun, Request: "i1"},
+	})
+	if got[0].Scope != oracle.ScopeSteady || got[1].Scope != oracle.ScopeRun || got[2].Scope != oracle.ScopeRun {
+		t.Fatalf("escopos: %+v", got)
 	}
 }
