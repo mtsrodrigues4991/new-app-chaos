@@ -45,7 +45,7 @@ func runData(id string, n int) RunData {
 	start := time.Now()
 	end := start.Add(time.Duration(n) * time.Second)
 	run := store.Run{ID: id, ScenarioID: "sc", ScenarioName: "demo", Scenario: sc, Status: store.RunCompleted, CreatedAt: start, StartedAt: &start, EndedAt: &end}
-	return RunData{Run: run, Windows: ws, Events: evs, Verdict: verdict.Evaluate(sc, ws, evs)}
+	return RunData{Run: run, Windows: ws, Events: evs, Verdict: verdict.Evaluate(sc, ws, evs, nil)}
 }
 
 func TestSeriesMarksFaultAndStall(t *testing.T) {

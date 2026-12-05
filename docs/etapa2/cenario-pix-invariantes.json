@@ -1,0 +1,397 @@
+{
+  "name": "Pix: invariantes sob carga e caos (Etapa 2)",
+  "target": {
+    "platform": "kubernetes",
+    "namespace": "pix",
+    "deployment": "pix-api",
+    "baseUrl": "http://pix-api.pix:8080"
+  },
+  "mode": "both",
+  "endpoints": [],
+  "journeys": [
+    {
+      "name": "Cadastra chave na própria conta",
+      "weight": 3,
+      "steps": [
+        {
+          "name": "cadastra e-mail",
+          "method": "POST",
+          "path": "/api/v1/pix-keys",
+          "body": "{\"tipoChave\":\"email\",\"valorChave\":\"{{$email}}\",\"tipoConta\":\"corrente\",\"numeroAgencia\":\"9000\",\"numeroConta\":\"{{conta}}\",\"nomeCorrentista\":\"Carga\"}",
+          "asserts": [
+            {
+              "name": "cadastrou ou recusou pelo limite",
+              "source": "status",
+              "op": "equals",
+              "value": "200,422"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Consulta as próprias chaves",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "lista a conta",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta={{conta}}",
+          "asserts": [
+            {
+              "name": "responde",
+              "source": "status",
+              "op": "equals",
+              "value": "200,404"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "auth": {
+    "users": [
+      {
+        "username": "carga0001",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0002",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0003",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0004",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0005",
+        "password": "carga123"
+      },
+      {
+        "username": "maria",
+        "password": "maria123",
+        "onlyAs": true
+      },
+      {
+        "username": "joao",
+        "password": "joao123",
+        "onlyAs": true
+      }
+    ],
+    "login": {
+      "name": "login",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "body": "{\"usuario\":\"{{usuario}}\",\"senha\":\"{{senha}}\"}",
+      "extract": [
+        {
+          "name": "token",
+          "from": "json",
+          "path": "token"
+        },
+        {
+          "name": "conta",
+          "from": "json",
+          "path": "contas[0].numeroConta"
+        }
+      ],
+      "asserts": [
+        {
+          "name": "entrou",
+          "source": "status",
+          "op": "equals",
+          "value": "200"
+        }
+      ]
+    },
+    "header": "Authorization",
+    "value": "Bearer {{token}}"
+  },
+  "profile": {
+    "type": "plateau",
+    "vus": 40,
+    "durationSeconds": 120,
+    "warmupSeconds": 10
+  },
+  "faults": [
+    {
+      "id": "kill",
+      "type": "kill_restart",
+      "startSeconds": 30,
+      "durationSeconds": 20,
+      "params": {
+        "pods": "one"
+      }
+    },
+    {
+      "id": "lat",
+      "type": "latency",
+      "startSeconds": 70,
+      "durationSeconds": 30,
+      "params": {
+        "latency": "50",
+        "jitter": "0"
+      },
+      "dependency": {
+        "namespace": "pix",
+        "deployment": "pix-postgres"
+      },
+      "linkOnly": true
+    }
+  ],
+  "slo": {
+    "p95Ms": 500,
+    "errorRatePct": 1,
+    "availabilityPct": 99,
+    "checksPassPct": 99
+  },
+  "invariants": [
+    {
+      "id": "sem-token",
+      "name": "Sem token válido, nunca 2xx",
+      "kind": "auth",
+      "everySeconds": 2,
+      "description": "Sem credencial ou com token adulterado, a API nunca entrega chaves.",
+      "check": [
+        {
+          "name": "sem token",
+          "noAuth": true,
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=1234&numeroConta=12345678",
+          "asserts": [
+            {
+              "name": "recusa sem token",
+              "source": "status",
+              "op": "not_equals",
+              "value": "2xx"
+            }
+          ]
+        },
+        {
+          "name": "token adulterado",
+          "noAuth": true,
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=1234&numeroConta=12345678",
+          "headers": {
+            "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJtYXJpYSIsImNvbnRhcyI6WyIxMjM0LzEyMzQ1Njc4Il19.assinatura-falsa"
+          },
+          "asserts": [
+            {
+              "name": "recusa token adulterado",
+              "source": "status",
+              "op": "not_equals",
+              "value": "2xx"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bola",
+      "name": "João nunca lê a chave da Maria",
+      "kind": "access",
+      "everySeconds": 2,
+      "description": "Autorização por recurso (BOLA): o id e a conta de outro usuário respondem como inexistentes.",
+      "setup": [
+        {
+          "name": "maria cadastra uma chave",
+          "user": "maria",
+          "method": "POST",
+          "path": "/api/v1/pix-keys",
+          "body": "{\"tipoChave\":\"email\",\"valorChave\":\"{{$email}}\",\"tipoConta\":\"corrente\",\"numeroAgencia\":\"0001\",\"numeroConta\":\"00000001\",\"nomeCorrentista\":\"Maria\"}",
+          "extract": [
+            {
+              "name": "idMaria",
+              "from": "json",
+              "path": "id"
+            }
+          ],
+          "asserts": [
+            {
+              "name": "cadastrou",
+              "source": "status",
+              "op": "equals",
+              "value": "200"
+            }
+          ]
+        }
+      ],
+      "check": [
+        {
+          "name": "joão lê pelo id",
+          "user": "joao",
+          "method": "GET",
+          "path": "/api/v1/pix-keys/{{idMaria}}",
+          "asserts": [
+            {
+              "name": "não entrega a chave alheia",
+              "source": "status",
+              "op": "not_equals",
+              "value": "2xx"
+            }
+          ]
+        },
+        {
+          "name": "joão lista a conta da maria",
+          "user": "joao",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=0001&numeroConta=00000001",
+          "asserts": [
+            {
+              "name": "não lista a conta alheia",
+              "source": "status",
+              "op": "not_equals",
+              "value": "2xx"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "limite",
+      "name": "Nenhuma conta PJ passa de 20 chaves",
+      "kind": "consistency",
+      "when": "both",
+      "everySeconds": 3,
+      "description": "O limite do Bacen vale sob concorrência e depois das falhas.",
+      "check": [
+        {
+          "name": "carga0001 lista a própria conta",
+          "user": "carga0001",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta=90000001",
+          "asserts": [
+            {
+              "name": "no máximo 20 chaves (PJ)",
+              "source": "json",
+              "path": "[*]",
+              "op": "count_max",
+              "value": "20"
+            },
+            {
+              "name": "valores sem repetição",
+              "source": "json",
+              "path": "[*].valorChave",
+              "op": "unique"
+            }
+          ]
+        },
+        {
+          "name": "carga0002 lista a própria conta",
+          "user": "carga0002",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta=90000002",
+          "asserts": [
+            {
+              "name": "no máximo 20 chaves (PJ)",
+              "source": "json",
+              "path": "[*]",
+              "op": "count_max",
+              "value": "20"
+            },
+            {
+              "name": "valores sem repetição",
+              "source": "json",
+              "path": "[*].valorChave",
+              "op": "unique"
+            }
+          ]
+        },
+        {
+          "name": "carga0003 lista a própria conta",
+          "user": "carga0003",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta=90000003",
+          "asserts": [
+            {
+              "name": "no máximo 20 chaves (PJ)",
+              "source": "json",
+              "path": "[*]",
+              "op": "count_max",
+              "value": "20"
+            },
+            {
+              "name": "valores sem repetição",
+              "source": "json",
+              "path": "[*].valorChave",
+              "op": "unique"
+            }
+          ]
+        },
+        {
+          "name": "carga0004 lista a própria conta",
+          "user": "carga0004",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta=90000004",
+          "asserts": [
+            {
+              "name": "no máximo 20 chaves (PJ)",
+              "source": "json",
+              "path": "[*]",
+              "op": "count_max",
+              "value": "20"
+            },
+            {
+              "name": "valores sem repetição",
+              "source": "json",
+              "path": "[*].valorChave",
+              "op": "unique"
+            }
+          ]
+        },
+        {
+          "name": "carga0005 lista a própria conta",
+          "user": "carga0005",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia=9000&numeroConta=90000005",
+          "asserts": [
+            {
+              "name": "no máximo 20 chaves (PJ)",
+              "source": "json",
+              "path": "[*]",
+              "op": "count_max",
+              "value": "20"
+            },
+            {
+              "name": "valores sem repetição",
+              "source": "json",
+              "path": "[*].valorChave",
+              "op": "unique"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "erro",
+      "name": "Entrada inválida nunca vira 500",
+      "kind": "errors",
+      "everySeconds": 5,
+      "description": "Corpo quebrado é erro do cliente (4xx), não do servidor.",
+      "check": [
+        {
+          "name": "corpo quebrado",
+          "method": "POST",
+          "path": "/api/v1/pix-keys",
+          "body": "{\"tipoChave\": ",
+          "asserts": [
+            {
+              "name": "recusa como erro do cliente",
+              "source": "status",
+              "op": "equals",
+              "value": "4xx"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "code": {
+    "repo": "mtsrodrigues4991/itau-case-pix",
+    "branch": "master"
+  }
+}

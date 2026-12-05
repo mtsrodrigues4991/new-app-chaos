@@ -62,7 +62,7 @@ export type VarDef = { name: string; value: string };
 export type ExtractSource = 'json' | 'header';
 export type Extract = { name: string; from: ExtractSource; path: string };
 export type AssertSource = 'status' | 'json' | 'body' | 'header';
-export type AssertOp = 'equals' | 'contains' | 'matches' | 'not_empty' | 'empty' | 'exists';
+export type AssertOp = 'equals' | 'not_equals' | 'contains' | 'matches' | 'not_empty' | 'empty' | 'exists' | 'count_max' | 'unique';
 export type Assertion = { name: string; source: AssertSource; path?: string; op: AssertOp; value?: string };
 
 export type Step = {
@@ -186,6 +186,7 @@ export type Scenario = {
   slo?: SLO;
   requestTimeoutSeconds?: number;
   code?: CodeRepo;
+  invariants?: Invariant[]; // conferidas durante a execução, em todos os modos
 };
 
 // Repositório da aplicação no GitHub, lido pela IA.
@@ -237,6 +238,10 @@ export type Window = {
   // Conferências das jornadas avaliadas e reprovadas no segundo.
   checks?: number;
   checksFailed?: number;
+  // Avaliações de invariantes concluídas no segundo: total, violadas e inconclusivas.
+  invChecks?: number;
+  invViolations?: number;
+  invInconclusive?: number;
 };
 
 export type Probe = { ms: number; status: number; ok: boolean; error?: string };
@@ -309,6 +314,7 @@ export type FaultResult = {
   worstErrorRatePct?: number;
   stalledSeconds?: number;
   probeFailures?: number;
+  invariantViolations?: number;
   score: number;
 };
 
@@ -320,6 +326,7 @@ export type Verdict = {
   baseline: Phase;
   faults: FaultResult[];
   checks: { name: string; target: string; actual: string; pass: boolean }[];
+  invariants?: InvariantResult[];
   notes?: string[];
 };
 
@@ -714,3 +721,63 @@ export function profileStages(p: Profile): { durationSeconds: number; target: nu
     }
   }
 }
+
+// --- Invariantes (Etapa 2): regras conferidas durante a execução, sem tolerância ---
+
+export type InvariantKind = 'auth' | 'access' | 'consistency' | 'errors' | 'custom';
+export type InvariantWhen = 'during' | 'end' | 'both';
+
+export type Invariant = {
+  id: string;
+  name: string;
+  kind: InvariantKind;
+  description?: string;
+  when?: InvariantWhen; // vazio = durante
+  everySeconds?: number; // vazio = 2
+  setup?: Step[]; // uma vez antes da primeira avaliação
+  check: Step[]; // a cada avaliação
+};
+
+export type InvariantOutcome = 'held' | 'violated' | 'inconclusive';
+
+export type StepResult = {
+  step: string;
+  user?: string;
+  method: string;
+  path: string;
+  status: number;
+  ms: number;
+  error?: string;
+  body?: string;
+  request?: string;
+  outcome: 'passed' | 'failed' | 'unavailable' | 'missing' | 'login_failed';
+  failedAsserts?: string[];
+};
+
+export type InvariantSample = {
+  t: number;
+  outcome: InvariantOutcome;
+  final?: boolean;
+  setup?: boolean;
+  steps: StepResult[];
+  phase: string;
+  fault?: string;
+};
+
+export type InvariantResult = {
+  id: string;
+  name: string;
+  kind: InvariantKind;
+  kindLabel: string;
+  description?: string;
+  status: 'mantida' | 'violada' | 'inconclusiva';
+  evaluations: number;
+  held: number;
+  violations: number;
+  inconclusive: number;
+  firstViolationAt?: number;
+  final?: InvariantOutcome;
+  phases: { phase: string; evaluations: number; violations: number; inconclusive: number }[];
+  violationTimes?: number[];
+  samples: InvariantSample[];
+};

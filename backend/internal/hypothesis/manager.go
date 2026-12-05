@@ -514,7 +514,10 @@ func LoadRun(ctx context.Context, st *store.Store, run store.Run) (experiment.Ru
 	if d.Summary, err = st.Summary(ctx, run.ID); err != nil {
 		return d, err
 	}
-	d.Versions, err = st.Versions(ctx, run.ID)
+	if d.Versions, err = st.Versions(ctx, run.ID); err != nil {
+		return d, err
+	}
+	d.Invariants, err = st.Invariants(ctx, run.ID)
 	return d, err
 }
 

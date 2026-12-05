@@ -15,14 +15,17 @@ export const sourceLabel: Record<AssertSource, string> = {
 
 export const opLabel: Record<AssertOp, string> = {
   equals: 'igual a',
+  not_equals: 'diferente de',
   contains: 'contém',
   matches: 'casa a expressão',
   not_empty: 'não está vazio',
   empty: 'está vazio',
   exists: 'existe',
+  count_max: 'tem no máximo (itens)',
+  unique: 'sem repetidos',
 };
 
-const noValue: AssertOp[] = ['not_empty', 'empty', 'exists'];
+const noValue: AssertOp[] = ['not_empty', 'empty', 'exists', 'unique'];
 
 // Coringas para o menu "inserir": geradores e filtros (iguais aos do backend).
 const generators: { token: string; help: string }[] = [
@@ -210,7 +213,11 @@ export default function JourneyEditor({
   );
 }
 
-function StepList({ steps, users, onChange }: { steps: Step[]; users?: string[]; onChange: (s: Step[]) => void }) {
+// invariant adapta o editor aos passos de invariante: sem "só na primeira iteração", e o
+// usuário padrão é o primeiro do login (não há usuário virtual). minSteps: mínimo de passos.
+export type StepListProps = { steps: Step[]; users?: string[]; onChange: (s: Step[]) => void; invariant?: boolean; minSteps?: number };
+
+export function StepList({ steps, users, onChange, invariant, minSteps = 1 }: StepListProps) {
   const [open, setOpen] = useState<number | null>(null);
   const setStep = (i: number, patch: Partial<Step>) => onChange(steps.map((s, k) => (k === i ? { ...s, ...patch } : s)));
   const move = (i: number, d: number) => {
@@ -237,12 +244,12 @@ function StepList({ steps, users, onChange }: { steps: Step[]; users?: string[];
               <button type="button" className="link" disabled={i === steps.length - 1} onClick={() => move(i, 1)} title="Descer">
                 ↓
               </button>
-              <button type="button" className="link danger" disabled={steps.length === 1} onClick={() => onChange(steps.filter((_, k) => k !== i))}>
+              <button type="button" className="link danger" disabled={steps.length <= minSteps} onClick={() => onChange(steps.filter((_, k) => k !== i))}>
                 Remover
               </button>
             </span>
           </div>
-          {open === i && <StepForm step={s} users={users} onChange={(p) => setStep(i, p)} />}
+          {open === i && <StepForm step={s} users={users} invariant={invariant} onChange={(p) => setStep(i, p)} />}
         </li>
       ))}
       <li className="step-add">
@@ -256,7 +263,7 @@ function StepList({ steps, users, onChange }: { steps: Step[]; users?: string[];
 
 // users: usuários do login (undefined = cenário sem login). login: o formulário é o da requisição
 // de login, sem as opções que só fazem sentido nos passos.
-function StepForm({ step, users, login, onChange }: { step: Step; users?: string[]; login?: boolean; onChange: (p: Partial<Step>) => void }) {
+function StepForm({ step, users, login, invariant, onChange }: { step: Step; users?: string[]; login?: boolean; invariant?: boolean; onChange: (p: Partial<Step>) => void }) {
   const set = step.set ?? [];
   const extract = step.extract ?? [];
   const asserts = step.asserts ?? [];
@@ -270,10 +277,12 @@ function StepForm({ step, users, login, onChange }: { step: Step; users?: string
             Nome do passo
             <input value={step.name} onChange={(e) => onChange({ name: e.target.value })} />
           </label>
-          <label className="check" title="Roda só na primeira iteração de cada usuário virtual, e o que ele guarda vale para as seguintes">
-            <input type="checkbox" checked={!!step.once} onChange={(e) => onChange({ once: e.target.checked || undefined })} />
-            Só na primeira iteração
-          </label>
+          {!invariant && (
+            <label className="check" title="Roda só na primeira iteração de cada usuário virtual, e o que ele guarda vale para as seguintes">
+              <input type="checkbox" checked={!!step.once} onChange={(e) => onChange({ once: e.target.checked || undefined })} />
+              Só na primeira iteração
+            </label>
+          )}
         </div>
       )}
       {!login && users && (
@@ -285,7 +294,7 @@ function StepForm({ step, users, login, onChange }: { step: Step; users?: string
           <label title="Manda a requisição com o login de outro usuário da lista (ex.: conferir que um usuário não vê o recurso de outro)">
             Entrar como
             <select value={step.user ?? ''} disabled={!!step.noAuth} onChange={(e) => onChange({ user: e.target.value || undefined })}>
-              <option value="">o próprio usuário virtual</option>
+              <option value="">{invariant ? `${users[0] ?? ''} (padrão: primeiro usuário virtual)` : 'o próprio usuário virtual'}</option>
               {users.map((u) => (
                 <option key={u} value={u}>
                   {u}
@@ -428,8 +437,8 @@ function AssertRows({ rows, onChange }: { rows: Assertion[]; onChange: (r: Asser
               onChange={(e) => setRow(i, { path: e.target.value })}
             />
           )}
-          <select value={a.op} disabled={a.source === 'status'} onChange={(e) => setRow(i, { op: e.target.value as AssertOp })}>
-            {(Object.keys(opLabel) as AssertOp[]).map((o) => (
+          <select value={a.op} onChange={(e) => setRow(i, { op: e.target.value as AssertOp })}>
+            {(Object.keys(opLabel) as AssertOp[]).filter((o) => a.source !== 'status' || o === 'equals' || o === 'not_equals').map((o) => (
               <option key={o} value={o}>
                 {opLabel[o]}
               </option>
@@ -439,7 +448,7 @@ function AssertRows({ rows, onChange }: { rows: Assertion[]; onChange: (r: Asser
             <input
               className="mono grow"
               value={a.value ?? ''}
-              placeholder={a.source === 'status' ? '200, 200,201 ou 2xx' : a.op === 'matches' ? '^\\d{4}-' : 'valor ou {{variável}}'}
+              placeholder={a.source === 'status' ? '200, 200,201 ou 2xx' : a.op === 'matches' ? '^\\d{4}-' : a.op === 'count_max' ? '5' : 'valor ou {{variável}}'}
               onChange={(e) => setRow(i, { value: e.target.value })}
             />
           )}

@@ -20,6 +20,8 @@ type RunData struct {
 	Events   []store.FaultEvent
 	Summary  *load.Summary
 	Versions []store.Version
+	// Invariants são as avaliações das invariantes (nil sem invariantes).
+	Invariants []store.InvariantRun
 }
 
 // Measure avalia uma execução: se ela vale para a comparação e o que se mediu nela.
@@ -67,7 +69,7 @@ func Measure(arm string, m Metric, d RunData) ArmRun {
 	if sc.HasChaos() && len(d.Events) < len(sc.Faults) {
 		return invalid("nem todas as falhas do cenário rodaram")
 	}
-	v := verdict.Evaluate(sc, d.Windows, d.Events)
+	v := verdict.Evaluate(sc, d.Windows, d.Events, d.Invariants)
 	if sc.HasChaos() {
 		r.Values[MetricScore] = float64(v.Score)
 	}

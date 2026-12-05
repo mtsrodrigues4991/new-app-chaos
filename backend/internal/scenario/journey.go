@@ -88,6 +88,12 @@ const (
 	OpNotEmpty AssertOp = "not_empty" // existe e não é vazio
 	OpEmpty    AssertOp = "empty"     // ausente, nulo ou vazio
 	OpExists   AssertOp = "exists"    // o campo existe (mesmo vazio)
+	// OpNotEquals é a negação de OpEquals (status: "nunca 2xx"; [*]: nenhum item igual).
+	OpNotEquals AssertOp = "not_equals"
+	// OpCountMax confere que há no máximo Value itens: numa lista ([*]) ou num campo que é lista.
+	OpCountMax AssertOp = "count_max"
+	// OpUnique confere que não há valores repetidos (ex.: [*].valorChave).
+	OpUnique AssertOp = "unique"
 )
 
 // Assertion é uma conferência da resposta.
@@ -372,8 +378,8 @@ func validateAssertion(name string, a Assertion) []string {
 	var errs []string
 	switch a.Source {
 	case AssertStatus:
-		if a.Op != OpEquals {
-			return []string{name + ": status só aceita \"igual a\""}
+		if a.Op != OpEquals && a.Op != OpNotEquals {
+			return []string{name + ": status só aceita \"igual a\" ou \"diferente de\""}
 		}
 		for _, it := range strings.Split(a.Value, ",") {
 			if !statusItemRe.MatchString(strings.TrimSpace(it)) {
@@ -394,7 +400,18 @@ func validateAssertion(name string, a Assertion) []string {
 		return []string{fmt.Sprintf("%s: origem desconhecida %q", name, a.Source)}
 	}
 	switch a.Op {
-	case OpEquals, OpContains:
+	case OpEquals, OpNotEquals, OpContains:
+	case OpCountMax:
+		if n, err := strconv.Atoi(strings.TrimSpace(a.Value)); err != nil || n < 0 {
+			errs = append(errs, fmt.Sprintf("%s: \"no máximo\" pede um número inteiro (ex.: 5)", name))
+		}
+		if a.Source != AssertJSON {
+			errs = append(errs, name+": \"no máximo\" vale só para json (uma lista, ex.: [*])")
+		}
+	case OpUnique:
+		if a.Source != AssertJSON {
+			errs = append(errs, name+": \"sem repetidos\" vale só para json (ex.: [*].valorChave)")
+		}
 	case OpMatches:
 		if _, err := regexp.Compile(a.Value); err != nil {
 			errs = append(errs, fmt.Sprintf("%s: expressão regular inválida: %v", name, err))
@@ -412,6 +429,12 @@ func (a Assertion) Describe() string {
 	switch a.Op {
 	case OpEquals:
 		return fmt.Sprintf("%s igual a %s", what, quoteIfNeeded(a.Value))
+	case OpNotEquals:
+		return fmt.Sprintf("%s diferente de %s", what, quoteIfNeeded(a.Value))
+	case OpCountMax:
+		return fmt.Sprintf("%s com no máximo %s itens", what, a.Value)
+	case OpUnique:
+		return what + " sem repetidos"
 	case OpContains:
 		return fmt.Sprintf("%s contém %s", what, quoteIfNeeded(a.Value))
 	case OpMatches:
