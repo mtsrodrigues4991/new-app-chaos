@@ -123,3 +123,41 @@ func TestProposeFix(t *testing.T) {
 		t.Fatal("a evidência da correção é a execução que reproduziu")
 	}
 }
+
+// No gate, o cenário de regressão de uma hipótese barra quando o sintoma volta só na candidata.
+func TestRecheckForTheGate(t *testing.T) {
+	slowB := true
+	f := &fakeRuns{p95Of: func(sc scenario.Scenario, _ int) float64 {
+		if (sc.Target.Container == "b") == slowB {
+			return 1500
+		}
+		return 200
+	}}
+	m := setup(t, f)
+	h := confirmedHypothesis(m)
+	h.RegressionScenarioID = "reg"
+	m.save(&h)
+	exp := func() experiment.Experiment {
+		e := experiment.Experiment{ID: "g1"}
+		for i := 0; i < 2; i++ {
+			for _, arm := range []string{experiment.ArmA, experiment.ArmB} {
+				sc := baseScenario()
+				sc.Target.Container = strings.ToLower(arm)
+				r, _ := f.Start(context.Background(), sc)
+				e.Runs = append(e.Runs, experiment.ArmRun{Arm: arm, RunID: r.ID})
+			}
+		}
+		return e
+	}
+	if applies, _, _, err := m.Recheck(context.Background(), "outro", exp()); applies || err != nil {
+		t.Fatal("cenário que não é de regressão não se aplica")
+	}
+	applies, block, why, err := m.Recheck(context.Background(), "reg", exp())
+	if err != nil || !applies || !block || !strings.Contains(why, "voltou") {
+		t.Fatalf("sintoma só na candidata: %v %v %v %s", err, applies, block, why)
+	}
+	slowB = false // o sintoma só na base: a candidata corrige, não barra
+	if _, block, _, _ := m.Recheck(context.Background(), "reg", exp()); block {
+		t.Fatal("sem sintoma na candidata não barra")
+	}
+}

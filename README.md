@@ -255,6 +255,7 @@ docs/                especificação e funcionalidades
 - **Etapa 3, fase 1, hipóteses a partir do código:** a IA lê o código e levanta suspeitas nos três eixos (desempenho, resiliência, segurança), cada uma com um experimento executável; o experimento roda contra o alvo e a hipótese sai confirmada, refutada ou inconclusiva por uma regra sem IA. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#hipóteses-a-partir-do-código-motor-de-prova).
 - **Etapa 3, fase 2:** tela "Hipóteses" (gerar, ler o trecho de código, editar o plano, rodar e ver a decisão) e login nos planos ("entrar como", "sem login", usuários vítima).
 - **Etapa 3, fase 3:** hipótese confirmada vira correção (a IA escreve o patch a partir do que foi medido) e o re-teste A/B roda o experimento da hipótese, julgado pelos mesmos critérios: corrigida, não corrigida ou inconclusivo.
+- **Etapa 3, fase 4:** invariantes da Etapa 2 dentro dos planos (critério `invariant_violations`, na execução ou durante a falha) e cenário de regressão no gate de release: o sintoma da hipótese voltar na candidata barra o PR.
 
 ### 📋 Backlog
 

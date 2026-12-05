@@ -42,6 +42,9 @@ const (
 	MetricProbeFail  = "probe_failures"  // sondas sem resposta 2xx/3xx (modo só caos)
 	MetricRecovery   = "recovery_seconds"
 	MetricScore      = "score" // nota de resiliência (0-100)
+	// MetricInvariants conta as violações de invariantes (Etapa 2): Request escolhe uma pelo id
+	// ou pelo nome (vazio = todas). Na falha, as violações enquanto ela esteve ativa.
+	MetricInvariants = "invariant_violations"
 )
 
 // Op é a comparação do critério.
@@ -81,6 +84,7 @@ var metricScopes = map[string][]Scope{
 	MetricProbeFail:  {ScopeFault},
 	MetricRecovery:   {ScopeFault},
 	MetricScore:      {ScopeRun},
+	MetricInvariants: {ScopeFault, ScopeRun},
 }
 
 // Metrics lista as métricas aceitas e os trechos de cada uma (para o prompt e a tela).
@@ -137,6 +141,15 @@ func (c Criterion) validate(sc scenario.Scenario) error {
 			return fmt.Errorf("%s durante a falha pede carga; no modo só caos use probe_failures", c.Metric)
 		}
 	}
+	if c.Metric == MetricInvariants {
+		if len(sc.Invariants) == 0 {
+			return errors.New("invariant_violations pede invariantes no cenário ou no plano")
+		}
+		if c.Request != "" && len(matchInvariants(sc, c.Request)) == 0 {
+			return fmt.Errorf("a invariante %q não está no cenário do experimento", c.Request)
+		}
+		return nil
+	}
 	if c.Request != "" {
 		if c.Scope != ScopeSteady {
 			return errors.New("só a janela estável tem números por requisição")
@@ -146,6 +159,47 @@ func (c Criterion) validate(sc scenario.Scenario) error {
 		}
 	}
 	return nil
+}
+
+// matchInvariants devolve os ids das invariantes que o texto escolhe (id ou nome; vazio = todas).
+func matchInvariants(sc scenario.Scenario, req string) map[string]bool {
+	out := map[string]bool{}
+	for _, inv := range sc.Invariants {
+		if req == "" || normKey(inv.ID) == normKey(req) || normKey(inv.Title()) == normKey(req) {
+			out[inv.ID] = true
+		}
+	}
+	return out
+}
+
+// measureInvariants conta as violações das invariantes escolhidas entre from e to (segundos;
+// to < 0 = a execução inteira, com a avaliação do fim). Sem avaliação no trecho, não dá para medir.
+func measureInvariants(r *Result, c Criterion, d experiment.RunData, from, to float64, set func(float64)) {
+	ids := matchInvariants(d.Run.Scenario, c.Request)
+	evals, n := 0, 0
+	for _, ir := range d.Invariants {
+		if !ids[ir.ID] {
+			continue
+		}
+		for _, e := range ir.Evals {
+			if to >= 0 && (e.Final || e.T < from || e.T >= to) {
+				continue
+			}
+			if e.Outcome == store.InvariantInconclusive {
+				continue
+			}
+			evals++
+			if e.Outcome == store.InvariantViolated {
+				n++
+			}
+		}
+	}
+	if evals == 0 {
+		r.Unknown, r.Note = true, "a invariante não teve avaliação conclusiva no trecho"
+		return
+	}
+	set(float64(n))
+	r.Note = fmt.Sprintf("violada em %d de %d avaliação(ões)", n, evals)
 }
 
 // matchRequests devolve os índices (em sc.Requests()) que o texto da requisição escolhe. Para
@@ -309,6 +363,8 @@ func measure(c Criterion, d experiment.RunData, v verdict.Verdict, saturated boo
 		measureFault(&r, c, d, v, set)
 	case ScopeRun:
 		switch c.Metric {
+		case MetricInvariants:
+			measureInvariants(&r, c, d, 0, -1, set)
 		case MetricScore:
 			set(float64(v.Score))
 		case MetricStalled:
@@ -330,7 +386,7 @@ func measure(c Criterion, d experiment.RunData, v verdict.Verdict, saturated boo
 	// Gerador saturado: o alvo não acompanhou a carga, e os números das requisições concluídas
 	// subestimam a lentidão. Para "ficou lento/errado demais", isso é o próprio sintoma.
 	if saturated && !r.Holds && worseUp(c.Metric) && (c.Op == OpGT || c.Op == OpGTE) &&
-		c.Metric != MetricChecksFail && c.Metric != MetricChecksPct && c.Metric != MetricRecovery {
+		c.Metric != MetricChecksFail && c.Metric != MetricChecksPct && c.Metric != MetricRecovery && c.Metric != MetricInvariants {
 		r.Holds, r.Unknown = true, false
 		r.Note = "o gerador de carga saturou (requisições descartadas depois do aquecimento): o alvo não acompanhou a carga pedida"
 	}
@@ -392,6 +448,10 @@ func measureFault(r *Result, c Criterion, d experiment.RunData, v verdict.Verdic
 	end := float64(len(d.Windows))
 	if ev.RevertedAt != nil {
 		end = *ev.RevertedAt
+	}
+	if c.Metric == MetricInvariants {
+		measureInvariants(r, c, d, start, end, set)
+		return
 	}
 	if c.Metric == MetricRecovery || c.Metric == MetricProbeFail {
 		for _, f := range v.Faults {

@@ -57,12 +57,20 @@ type Manager struct {
 	Check func(scenario.Scenario) error
 	// AppURL é o endereço público do app, para os links do relatório ("" = sem links).
 	AppURL string
+	// Symptoms aplica o oráculo de uma hipótese quando o cenário é o de regressão dela (Etapa 3);
+	// nil = só a estatística e os SLOs.
+	Symptoms Symptoms
 
 	mu      sync.Mutex
 	queue   []string
 	running bool
 	cancels map[string]context.CancelFunc
 	expOf   map[string]string // gate → experimento em andamento
+}
+
+// Symptoms julga se o sintoma de uma hipótese voltou na candidata (o hypothesis.Manager).
+type Symptoms interface {
+	Recheck(ctx context.Context, scenarioID string, e experiment.Experiment) (applies, block bool, reason string, err error)
 }
 
 func invalid(format string, a ...any) error {
@@ -398,6 +406,19 @@ func (m *Manager) execute(ctx context.Context, g *Gate) {
 			return
 		}
 		j := Judge(res.Experiment, g.Inconclusive)
+		if m.Symptoms != nil && j.Decision != NoResult {
+			// Cenário de regressão de uma hipótese: o sintoma voltar barra, como um SLO que reprova.
+			applies, block, why, err := m.Symptoms.Recheck(ctx, sc.ID, res.Experiment)
+			switch {
+			case err != nil:
+				j.Reasons = append(j.Reasons, "o oráculo da hipótese não avaliou este cenário: "+err.Error())
+			case applies:
+				j.Reasons = append(j.Reasons, why)
+				if block {
+					j.Decision = Blocked
+				}
+			}
+		}
 		r.Stage, r.Outcome, r.Decision, r.Reasons, r.Regressions, r.Preexisting, r.Primary = abtest.StageDone, j.Outcome, j.Decision, j.Reasons, j.Regressions, j.Preexisting, j.Primary
 		m.save(g)
 		// Um cenário que barra já decide o gate: os outros só gastariam tempo de cluster.
