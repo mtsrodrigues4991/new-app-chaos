@@ -49,6 +49,8 @@ vivo só a geração e um experimento. Depois, mostre o ciclo já completo.
 
 ## Roteiro da demonstração (~12 min)
 
+O roteiro da aula inteira, com todas as etapas, está em [docs/demo.md](../demo.md).
+
 1. **Antes da aula** (no mesmo dia, cluster ligado):
    - `scripts/etapa3-cenario.sh --gerar` (cria o cenário e gera as hipóteses);
    - rode a hipótese da corrida no limite (ou cole o plano pronto e rode), proponha a correção,
@@ -79,3 +81,17 @@ vivo só a geração e um experimento. Depois, mostre o ciclo já completo.
 - Limites: o ambiente efêmero divide o banco com o alvo (A e B usam o mesmo Postgres), então o
   estado do banco é a fonte de ruído principal (daí os usuários por execução). E 5 a 6 execuções por
   lado detectam um sintoma que se repete, não um que aparece em 1 de 20.
+
+## Resultado na AKS (05/12/2026)
+
+- **Geração:** 5 hipóteses citando o código do pix em ~2 min, entre elas a corrida no limite de 20 chaves.
+- **Experimento da corrida:** a 20 jornadas/s, refutada (0 de 2); a 200 sem latência, inconclusiva
+  (1 de 2); a 200 com +20 ms até o banco desde o segundo 0, **confirmada** (2 de 2, contas com 21 a 24
+  chaves). Esse é o [plano pronto](plano-corrida-limite.json).
+- **Correção:** a IA propôs `@Lock(PESSIMISTIC_WRITE)` na conta antes de contar as chaves; build e testes
+  passaram no sandbox; PR em rascunho [itau-case-pix#16](https://github.com/mtsrodrigues4991/itau-case-pix/pull/16).
+- **Re-teste A/B pelo oráculo da hipótese:** sintoma em **5 de 5** execuções da versão atual e em **0 de 5**
+  da corrigida → **Corrigida**. A comparação estatística da métrica saiu "piorou": p95 104 → 329 ms, porque
+  o lock serializa as inclusões na mesma conta; a taxa de erro caiu de 19,4% para 0,02% e a nota subiu de
+  0 para 52. Todas as execuções saturaram o gerador (o re-teste de hipótese conta execuções saturadas
+  desde o PR #62). É o retrato honesto do trade-off: o sintoma sumiu, a latência sob essa carga piorou.

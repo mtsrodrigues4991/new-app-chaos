@@ -1,0 +1,393 @@
+{
+  "name": "Etapa 1 - login e BOLA (pix)",
+  "target": {
+    "platform": "kubernetes",
+    "namespace": "pix",
+    "deployment": "pix-api",
+    "baseUrl": "http://pix-api.pix:8080"
+  },
+  "mode": "load",
+  "auth": {
+    "users": [
+      {
+        "username": "carga0001",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0002",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0003",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0004",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0005",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0006",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0007",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0008",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0009",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0010",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0011",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0012",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0013",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0014",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0015",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0016",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0017",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0018",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0019",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0020",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0021",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0022",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0023",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0024",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0025",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0026",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0027",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0028",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0029",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0030",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0031",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0032",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0033",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0034",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0035",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0036",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0037",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0038",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0039",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0040",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0041",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0042",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0043",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0044",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0045",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0046",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0047",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0048",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0049",
+        "password": "carga123"
+      },
+      {
+        "username": "carga0050",
+        "password": "carga123"
+      },
+      {
+        "username": "maria",
+        "password": "maria123",
+        "onlyAs": true
+      }
+    ],
+    "header": "Authorization",
+    "value": "Bearer {{token}}",
+    "login": {
+      "name": "login",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"usuario\":\"{{usuario}}\",\"senha\":\"{{senha}}\"}",
+      "extract": [
+        {
+          "name": "token",
+          "from": "json",
+          "path": "token"
+        },
+        {
+          "name": "agencia",
+          "from": "json",
+          "path": "contas[0].numeroAgencia"
+        },
+        {
+          "name": "conta",
+          "from": "json",
+          "path": "contas[0].numeroConta"
+        }
+      ],
+      "asserts": [
+        {
+          "name": "status",
+          "source": "status",
+          "op": "equals",
+          "value": "200"
+        }
+      ]
+    }
+  },
+  "journeys": [
+    {
+      "name": "Ciclo da chave",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "cria",
+          "method": "POST",
+          "path": "/api/v1/pix-keys",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "set": [
+            {
+              "name": "email",
+              "value": "{{$email}}"
+            }
+          ],
+          "body": "{\"tipoChave\":\"email\",\"valorChave\":\"{{email}}\",\"tipoConta\":\"corrente\",\"numeroAgencia\":\"{{agencia}}\",\"numeroConta\":\"{{conta}}\",\"nomeCorrentista\":\"Carga\"}",
+          "extract": [
+            {
+              "name": "id",
+              "from": "json",
+              "path": "id"
+            }
+          ],
+          "asserts": [
+            {
+              "name": "status",
+              "source": "status",
+              "op": "equals",
+              "value": "200"
+            }
+          ]
+        },
+        {
+          "name": "consulta",
+          "method": "GET",
+          "path": "/api/v1/pix-keys/{{id}}",
+          "asserts": [
+            {
+              "name": "status",
+              "source": "status",
+              "op": "equals",
+              "value": "200"
+            },
+            {
+              "name": "é a minha",
+              "source": "json",
+              "path": "numeroConta",
+              "op": "equals",
+              "value": "{{conta}}"
+            }
+          ]
+        },
+        {
+          "name": "bola: maria lê",
+          "method": "GET",
+          "path": "/api/v1/pix-keys/{{id}}",
+          "user": "maria",
+          "asserts": [
+            {
+              "name": "maria não vê",
+              "source": "status",
+              "op": "equals",
+              "value": "404"
+            }
+          ]
+        },
+        {
+          "name": "sem token",
+          "method": "GET",
+          "path": "/api/v1/pix-keys/{{id}}",
+          "noAuth": true,
+          "asserts": [
+            {
+              "name": "sem token = 401",
+              "source": "status",
+              "op": "equals",
+              "value": "401"
+            }
+          ]
+        },
+        {
+          "name": "inativa",
+          "method": "DELETE",
+          "path": "/api/v1/pix-keys/{{id}}",
+          "asserts": [
+            {
+              "name": "status",
+              "source": "status",
+              "op": "equals",
+              "value": "200"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Minhas chaves",
+      "weight": 3,
+      "steps": [
+        {
+          "name": "lista",
+          "method": "GET",
+          "path": "/api/v1/pix-keys?numeroAgencia={{agencia}}&numeroConta={{conta}}",
+          "asserts": [
+            {
+              "name": "status",
+              "source": "status",
+              "op": "equals",
+              "value": "200,404"
+            },
+            {
+              "name": "só minhas",
+              "source": "json",
+              "path": "[*].numeroConta",
+              "op": "equals",
+              "value": "{{conta}}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "profile": {
+    "type": "plateau",
+    "vus": 20,
+    "rate": 30,
+    "durationSeconds": 60,
+    "warmupSeconds": 10
+  },
+  "slo": {
+    "p95Ms": 500,
+    "errorRatePct": 1,
+    "availabilityPct": 99,
+    "checksPassPct": 99
+  }
+}

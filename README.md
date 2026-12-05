@@ -38,6 +38,20 @@ Detalhes de cada funcionalidade em [docs/funcionalidades.md](docs/funcionalidade
 
 ---
 
+## Comece aqui
+
+| Você quer... | Vá para |
+|---|---|
+| **Operar o ambiente que já existe na Azure**: ligar, entrar, rodar as etapas 1 a 4, ver o gate e desligar | 📘 [Guia de operação passo a passo](docs/operacao.md) |
+| **Apresentar** o projeto (roteiro da aula de 08/12/2026, com preparação, falas e plano B) | 🎤 [Roteiro da demonstração](docs/demo.md) |
+| Rodar na sua máquina ou montar a Azure do zero | [Como rodar](#como-rodar), abaixo |
+| Entender cada funcionalidade em detalhe | [docs/funcionalidades.md](docs/funcionalidades.md) |
+
+Cenários e resultados de cada etapa: [etapa0](docs/etapa0/relatorio.md), [etapa0b](docs/etapa0b/relatorio.md),
+[etapa1](docs/etapa1/README.md), [etapa2](docs/etapa2/README.md), [etapa3](docs/etapa3/README.md).
+
+---
+
 ## Como rodar
 
 Escolha onde quer rodar:
@@ -120,15 +134,17 @@ O banco do pix nasce vazio; o `make kind-up` e o "Ligar" cadastram chaves de exe
 
 ### Azure (AKS)
 
-O ambiente fica na Azure com HTTPS e login, e liga e desliga por botões no GitHub Actions. Ligado custa cerca de **US$ 0,55/h**. Desligado sobra só a base (IP fixo, registry e estado), cerca de **US$ 4/mês**.
+O ambiente fica na Azure com HTTPS e login, e liga e desliga por botões no GitHub Actions. O passo a passo completo de uso, das etapas 1 a 4, está no [guia de operação](docs/operacao.md). Ligado custa cerca de **US$ 0,55/h**. Desligado sobra só a base (IP fixo, registry e estado), cerca de **US$ 4/mês**.
 
-**Para ligar:** em **Actions → Azure - Ligar ambiente → Run workflow**. Leva uns 20 minutos, e o endereço aparece no resumo da execução:
+**Para ligar:** em **Actions → Azure - Ligar ambiente → Run workflow**. Leva uns 20 minutos; espere o run ficar verde antes de usar o app (no último passo o backend reinicia com o histórico guardado). O endereço aparece no resumo da execução:
 
 > https://new-app-chaos-aa7c69.eastus2.cloudapp.azure.com
 
 **Para desligar:** em **Actions → Azure - Desligar ambiente → Run workflow**. A variável de repositório `AUTO_DOWN=true` (ligada desde 03/12/2026) desliga sozinho todo dia às 2h (Brasília).
 
 **Login:** o usuário `mateus` usa a senha do secret `ADMIN_PASSWORD`. Ele cria contas para convidados em **Usuários**, dentro do app. O login também protege a API e o Grafana.
+
+**Histórico:** o "Desligar" guarda o banco do app na storage account e o "Ligar" devolve. Rodar o "Ligar" com o cluster já ligado devolve o último backup e perde o que rodou depois dele; guarde antes com `scripts/azure-db-backup.sh backup <storage account>`. O banco do pix volta zerado a cada subida.
 
 <details>
 <summary>Configurar do zero numa assinatura nova</summary>
@@ -210,6 +226,7 @@ flowchart LR
 ```
 backend/             API em Go
   cmd/server/        ponto de entrada
+  cmd/nac/           CLI do gate de release (nac gate)
   cmd/stressor/      gerador de CPU/memória copiado para dentro do alvo
   internal/api/      rotas REST, stream ao vivo (SSE) e limites de uso
   internal/auth/     login, sessões e usuários
@@ -217,6 +234,14 @@ backend/             API em Go
   internal/chaos/    falhas no Docker (tc netem, stressor, kill)
   internal/chaosmesh/ falhas no Kubernetes via Chaos Mesh
   internal/verdict/  SLOs e nota de resiliência
+  internal/stepexec/ jornadas: passos, coringas e conferências (mesma semântica do script do k6)
+  internal/invariant/ invariantes conferidas durante a execução, com prova
+  internal/postman/, internal/openapi/  importação de collection e catálogo de rotas
+  internal/stats/, internal/experiment/  regra de decisão e experimentos A/B
+  internal/patch/, internal/sandbox/, internal/fix/, internal/ghpr/  correção: patch, sandbox, PR, build no CI
+  internal/abtest/, internal/ephemeral/  re-teste: cópias A e B no namespace efêmero
+  internal/oracle/, internal/hypothesis/  hipóteses: plano, critérios, decisão, correção e re-teste
+  internal/gate/     gate de release
   internal/analysis/ evidências, relatório e chat da IA
   internal/ai/       provedor de IA trocável (Claude no MVP)
   internal/coderepo/ leitura do código da aplicação no GitHub
@@ -226,7 +251,8 @@ examples/demo-api/   API de exemplo
 deploy/              KIND, charts Helm, alvos e observabilidade
 infra/azure/         Terraform da Azure
 scripts/             kind-up/down e azure-*
-docs/                especificação e funcionalidades
+docs/                guia de operação, roteiro da demo, funcionalidades e resultados por etapa
+.github/workflows/   CI, Ligar/Desligar a Azure, nac-build (imagens do alvo) e nac-gate (gate reutilizável)
 ```
 
 </details>
@@ -245,6 +271,7 @@ docs/                especificação e funcionalidades
 - **Fase 2, da sugestão ao PR:** patch conferido, tentativa com aprovação, sandbox e PR em rascunho. Provada com um PR real: [itau-case-pix#1](https://github.com/mtsrodrigues4991/itau-case-pix/pull/1).
 - **Fase 3, re-teste depois do PR:** build das versões A e B, cópias A e B, experimento e comentário no PR.
 - **Etapa 0, o ciclo na nuvem:** AKS com Cilium aplicando a rede do sandbox e do namespace efêmero (teste de isolamento com controle positivo), imagens do alvo privadas no GHCR e o ciclo rodando na AKS com o itau-case-pix. Resultado em [docs/etapa0/](docs/etapa0/).
+- **Etapa 0b, calibração:** o veredito A/B posto à prova com respostas conhecidas em vários tipos de falha: 7 de 7 corretos depois das correções, e quatro ciclos completos com IA na AKS. Resultado em [docs/etapa0b/](docs/etapa0b/relatorio.md).
 
 - **Etapa 1, fase 1, jornadas:** passos em sequência com variáveis, geradores (celular, CPF, CNPJ, e-mail...), valores guardados da resposta e conferências; conferência reprovada conta como erro e tem SLO próprio; importação de collection do Postman. Detalhes em [docs/funcionalidades.md](docs/funcionalidades.md#jornadas-tráfego-realista).
 - **Etapa 1, fase 2, login dos usuários virtuais:** cada usuário virtual entra com um usuário da lista (ex.: `carga0001` a `carga0500` do pix) e manda o token em todas as requisições; passos "sem login" e "entrar como" outro usuário para testes de 401 e BOLA; a importação do Postman traz o login da collection.
@@ -256,6 +283,7 @@ docs/                especificação e funcionalidades
 - **Etapa 3, fase 2:** tela "Hipóteses" (gerar, ler o trecho de código, editar o plano, rodar e ver a decisão) e login nos planos ("entrar como", "sem login", usuários vítima).
 - **Etapa 3, fase 3:** hipótese confirmada vira correção (a IA escreve o patch a partir do que foi medido) e o re-teste A/B roda o experimento da hipótese, julgado pelos mesmos critérios: corrigida, não corrigida ou inconclusivo.
 - **Etapa 3, fase 4:** invariantes da Etapa 2 dentro dos planos (critério `invariant_violations`, na execução ou durante a falha) e cenário de regressão no gate de release: o sintoma da hipótese voltar na candidata barra o PR.
+- **Etapas 1 a 4 testadas na AKS (05/12/2026):** jornadas com login e BOLA; limite de chaves do pix violado sob carga e caos; a corrida achada pela IA no código, confirmada, corrigida ([pix#16](https://github.com/mtsrodrigues4991/itau-case-pix/pull/16), sintoma 5/5 → 0/5) e re-testada; gate aprovando [pix#13](https://github.com/mtsrodrigues4991/itau-case-pix/pull/13) e barrando [pix#14](https://github.com/mtsrodrigues4991/itau-case-pix/pull/14).
 
 ### 📋 Backlog
 
@@ -278,10 +306,14 @@ docs/                especificação e funcionalidades
 - [ ] AWS (EKS)
 - [ ] krkn como motor opcional para falhas de nó e zona
 
-**Plataforma**
+**Plataforma** (pesquisas em [docs/pesquisa](docs/pesquisa/))
+- [x] CLI do gate no CI (`nac gate` e o workflow reutilizável)
+- [ ] CLI completo para rodar dentro do cluster do cliente, sem dados saindo ([pesquisa](docs/pesquisa/cli-privado-isolado.md))
+- [ ] Métricas do Prometheus/OpenTelemetry do próprio cliente
+- [ ] Gate também no GitLab e integração com Argo Rollouts/Flagger
+- [ ] Collection Ansible para orquestrar caos, gate e rollback
 - [ ] Outros provedores de IA
-- [ ] CLI para rodar cenários no CI
-- [ ] SaaS / open source
+- [ ] Open source (Apache-2.0) e SaaS ([plano](docs/pesquisa/plano-saas-profissional.md))
 
 ---
 

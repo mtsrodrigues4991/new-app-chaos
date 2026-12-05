@@ -1,6 +1,6 @@
 # Funcionalidades em detalhe
 
-Referência completa do que o new-app-chaos faz hoje. Para rodar, veja o [README](../README.md).
+Referência completa do que o new-app-chaos faz hoje. Para rodar, veja o [README](../README.md); para operar o ambiente da Azure passo a passo, o [guia de operação](operacao.md).
 
 ## Alvos
 
