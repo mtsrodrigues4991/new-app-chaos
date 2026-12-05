@@ -131,3 +131,53 @@ func TestMissingParameters(t *testing.T) {
 		t.Fatalf("%d %s", code, errOut.String())
 	}
 }
+
+// O token OIDC do GitHub vale poucos minutos e o gate leva mais: quando o app recusa o token
+// (expirado), o CLI busca outro e repete o pedido, em vez de consultar com 401 até o fim do job.
+func TestGateRenewsExpiredToken(t *testing.T) {
+	var mu sync.Mutex
+	issued, polls := 0, 0
+	oidc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		issued++
+		n := issued
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]string{"value": "jwt-" + string(rune('0'+n))})
+	}))
+	defer oidc.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(`{}`)) })
+	mux.HandleFunc("POST /api/gates", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(gateView{ID: "g1", Status: "queued"})
+	})
+	mux.HandleFunc("GET /api/gates/g1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer jwt-1" { // o primeiro token "expirou"
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"error":"token do CI recusado: expirado"}`))
+			return
+		}
+		mu.Lock()
+		polls++
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(gateView{ID: "g1", Status: "done", Decision: "approved"})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	ev := filepath.Join(dir, "event.json")
+	os.WriteFile(ev, []byte(`{"pull_request":{"number":7,"base":{"sha":"aaa"},"head":{"sha":"bbb"}}}`), 0o644)
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_REPOSITORY", "dono/app")
+	t.Setenv("GITHUB_EVENT_PATH", ev)
+	t.Setenv("GITHUB_STEP_SUMMARY", filepath.Join(dir, "summary.md"))
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", oidc.URL+"/token")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req-token")
+	var out, errOut bytes.Buffer
+	if code := runGate([]string{"--url", srv.URL, "--poll", "1ms"}, &out, &errOut); code != 0 {
+		t.Fatalf("saiu %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	if issued != 2 || polls != 1 || strings.Contains(out.String()+errOut.String(), "expirado") {
+		t.Fatalf("deveria renovar o token uma vez e seguir: %d tokens, %d consultas\n%s%s", issued, polls, out.String(), errOut.String())
+	}
+}

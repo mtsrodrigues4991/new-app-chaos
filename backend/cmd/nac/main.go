@@ -288,6 +288,23 @@ type client struct {
 	base   string
 	http   *http.Client
 	bearer string
+	// token busca um token OIDC novo (nil fora do GitHub Actions). O do GitHub vale poucos
+	// minutos e o gate leva bem mais: sem renovar, a consulta passa a levar 401 "expirado".
+	token    func(context.Context) (string, error)
+	bearerAt time.Time
+}
+
+// tokenMaxAge é a idade a partir da qual o token OIDC é renovado antes de cada pedido.
+const tokenMaxAge = 2 * time.Minute
+
+// refresh busca um token OIDC novo.
+func (c *client) refresh(ctx context.Context) error {
+	tok, err := c.token(ctx)
+	if err != nil {
+		return err
+	}
+	c.bearer, c.bearerAt = tok, time.Now()
+	return nil
 }
 
 // newClient confere que o app responde e faz o login: token OIDC do job do GitHub Actions,
@@ -302,11 +319,10 @@ func newClient(ctx context.Context, o options) (*client, error) {
 		}
 	}
 	if u, t := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN"); u != "" && t != "" {
-		tok, err := actionsToken(ctx, c.http, u, t, o.audience)
-		if err != nil {
+		c.token = func(ctx context.Context) (string, error) { return actionsToken(ctx, c.http, u, t, o.audience) }
+		if err := c.refresh(ctx); err != nil {
 			return nil, fmt.Errorf("token OIDC do GitHub Actions (o job precisa de \"permissions: id-token: write\"): %w", err)
 		}
-		c.bearer = tok
 		return c, nil
 	}
 	if user := os.Getenv("NAC_USER"); user != "" {
@@ -349,6 +365,36 @@ func actionsToken(ctx context.Context, hc *http.Client, reqURL, reqToken, audien
 }
 
 func (c *client) do(ctx context.Context, method, path string, body, out any) error {
+	if c.token != nil && time.Since(c.bearerAt) > tokenMaxAge {
+		if err := c.refresh(ctx); err != nil {
+			return fmt.Errorf("renovando o token OIDC: %w", err)
+		}
+	}
+	err := c.send(ctx, method, path, body, out)
+	var st statusError
+	if c.token != nil && errors.As(err, &st) && st.code == http.StatusUnauthorized {
+		// Token recusado (expirou antes da hora, relógio adiantado): um token novo e mais uma vez.
+		if rerr := c.refresh(ctx); rerr == nil {
+			err = c.send(ctx, method, path, body, out)
+		}
+	}
+	return err
+}
+
+// statusError é uma resposta HTTP de erro do app.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e statusError) Error() string {
+	if e.msg != "" {
+		return fmt.Sprintf("HTTP %d: %s", e.code, e.msg)
+	}
+	return fmt.Sprintf("HTTP %d", e.code)
+}
+
+func (c *client) send(ctx context.Context, method, path string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -383,10 +429,8 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 		var e struct {
 			Error string `json:"error"`
 		}
-		if json.Unmarshal(data, &e) == nil && e.Error != "" {
-			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, e.Error)
-		}
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		_ = json.Unmarshal(data, &e)
+		return statusError{code: resp.StatusCode, msg: e.Error}
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)
