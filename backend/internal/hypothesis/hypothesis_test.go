@@ -2,6 +2,7 @@ package hypothesis
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -248,4 +249,29 @@ func TestSchemaIsStrict(t *testing.T) {
 		}
 	}
 	walk(genSchema(baseScenario()))
+}
+
+// grammarAI recusa o esquema forçado como a API faz com um esquema grande demais e responde em
+// texto, com um bloco de código em volta, quando o pedido vem sem esquema.
+type grammarAI struct{ reqs []ai.Request }
+
+func (g *grammarAI) Info() ai.ProviderInfo { return ai.ProviderInfo{ID: "fake"} }
+func (g *grammarAI) Generate(_ context.Context, r ai.Request) (ai.Response, error) {
+	g.reqs = append(g.reqs, r)
+	if r.Schema != nil {
+		return ai.Response{}, errors.New("API da Anthropic respondeu 400: The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.")
+	}
+	return ai.Response{Text: "Aqui está:\n```json\n" + aiAnswer + "\n```", Model: "fake-1"}, nil
+}
+
+func TestGenerateSchemaTooLarge(t *testing.T) {
+	br := coderepo.NewBrowser(coderepo.Snapshot{Repo: "dono/pix", Branch: "master", Commit: "abc", Root: t.TempDir()})
+	p := &grammarAI{}
+	res, err := Generate(context.Background(), p, "m", GenInput{Scenario: baseScenario(), Code: br})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Drafts) != 2 || len(p.reqs) != 2 || p.reqs[1].Schema != nil || !strings.Contains(p.reqs[1].System, "JSON Schema") {
+		t.Fatalf("deveria repetir sem esquema forçado e ler o JSON do texto: %d rascunhos, %d pedidos", len(res.Drafts), len(p.reqs))
+	}
 }
