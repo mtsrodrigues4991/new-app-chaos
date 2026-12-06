@@ -27,10 +27,13 @@ Etapa 3): `SELECT ... FOR UPDATE` na conta antes de contar, ou um contador na co
 
 ## Roteiro da demonstração (~10 min)
 
+O roteiro da aula inteira, com todas as etapas, está em [docs/demo.md](../demo.md).
+
 1. **Ligar** o ambiente (Actions "Azure - Ligar ambiente", ~20 min) e entrar no app.
-2. **Criar o cenário:** `APP_PASSWORD=... scripts/etapa2-cenario.sh` (no mesmo cluster, a partir da
-   segunda vez use a faixa seguinte de usuários: `scripts/etapa2-cenario.sh "" mateus 6`, que usa
-   `carga0006` a `carga0010`; o banco do pix guarda as chaves e uma conta cheia não mostra a corrida).
+2. **Criar o cenário:** `APP_PASSWORD=... scripts/etapa2-cenario.sh "" 51` (contas `carga0051` a
+   `carga0055`). O banco do pix guarda as chaves enquanto o cluster está ligado e uma conta cheia não
+   mostra a corrida: a cada repetição use a faixa seguinte (56, 61...). Evite 1 a 50 (Etapa 1 e gate)
+   e 200 a 500 (Etapa 3). O banco do pix volta zerado a cada "Ligar".
 3. **Mostrar o editor:** seção "Invariantes", abrir "João nunca lê a chave da Maria": preparação
    "entrando como" maria, avaliação "entrando como" joão, conferência "status diferente de 2xx". Mostrar
    os modelos prontos (sem token, recurso de outro usuário, entrada inválida, lista no limite).
@@ -45,6 +48,10 @@ Etapa 3): `SELECT ... FOR UPDATE` na conta antes de contar, ou um contador na co
    trava em `PixKeyService.incluir`).
 7. **Desligar** o ambiente (Actions "Azure - Desligar ambiente").
 
-## Resultado na AKS
+## Resultado na AKS (05/12/2026)
 
-Ver a seção seguinte, preenchida depois da execução na Azure.
+Execução `8945f6d842d338ee`, contas `carga0116` a `carga0120`: **"Nenhuma conta PJ passa de 20 chaves"
+violada** em 40 de 40 avaliações (contas 90000117, 90000118 e 90000120 com 21 e 22 chaves); "sem token",
+BOLA e "entrada inválida" mantidas; nota 46. Uma execução anterior (faixa 111), com menos pressão, não
+violou: a corrida depende da concorrência na mesma conta. A Etapa 3 achou a mesma corrida a partir do
+código, provou com um experimento e corrigiu (ver [docs/etapa3](../etapa3/README.md#resultado-na-aks-05122026)).
